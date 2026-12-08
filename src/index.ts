@@ -9,6 +9,7 @@ import { toErrorBody } from "./errors.js";
 import { EbookCatalog } from "./sources/ebook.js";
 import { NlpiEbookSource } from "./sources/nlpiEbook.js";
 import { EBOOKSERVICE_SITES, EbookserviceSource } from "./sources/ebookservice.js";
+import { TaiwanEbookSource } from "./sources/taiwanEbook.js";
 
 const textArgument = z.union([z.string(), z.number()]).transform((value) => String(value));
 
@@ -26,6 +27,7 @@ const libraryArgument = z
 const ebooks = new EbookCatalog([
   new NlpiEbookSource(),
   ...EBOOKSERVICE_SITES.map((site) => new EbookserviceSource(site)),
+  new TaiwanEbookSource(),
 ]);
 const ebookPlatforms = ebooks.platforms as [string, ...string[]];
 const server = new McpServer(
@@ -37,7 +39,7 @@ const server = new McpServer(
     instructions: [
       "這是新北市立圖書館、國立公共資訊圖書館的紙本館藏，以及公共圖書館電子書平台的公開書目查詢。不能登入、借閱、預約、續借，也不能查個人借閱。",
       "紙本書用 search_books、get_book_holdings、check_reading_list。library 預設 ntpc（新北市立圖書館）；問國資圖、國立公共資訊圖書館或台中黎明、南投中興分館時用 nlpi。bib_id 只在同一館內有效，查分館時要帶同一個 library。",
-      "電子書用 search_ebooks，一次查國資圖電子書服務平台和台灣雲端書庫（新北市、教育雲）。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
+      "電子書用 search_ebooks，一次查國資圖電子書服務平台、台灣雲端書庫（新北市、教育雲）和國家圖書館的臺灣華文電子書庫。臺灣華文電子書庫是免費線上閱讀，不用借。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
       "紙本書先用 search_books。書名、作者、ISBN 或出版者完全對上的書目會排前面；同一筆完全對上的重複書目，才依實際冊數排序。其餘結果維持館方順序。每筆書目已附總冊數、在架冊數和預約人數。要看後面的結果就用 offset。",
       "再用 get_book_holdings 看各分館。先看 status_counts、branch_summary 和 earliest_due_date；不需要每一筆複本時加上 holdings_limit。",
       "問特定分館時使用 branch_filter。多個名稱用「或」、頓號或逗號分隔。",
