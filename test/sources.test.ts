@@ -336,3 +336,70 @@ describe("臺灣華文電子書庫", () => {
     assert.equal(result.message, "臺灣華文電子書庫查無符合「SEO」的電子書。");
   });
 });
+
+describe("國資圖熱門借閱", () => {
+  function hotTransport(rows: Array<Record<string, string>>, seen: unknown[] = []) {
+    return {
+      async graphql(_query: string, variables: unknown): Promise<RawIpacResponse> {
+        seen.push(variables);
+        return { data: { hotbooks: { info: { total: 100 }, list: { values: rows.map(kv) } } } };
+      },
+    };
+  }
+  const rows = [
+    { sid: "801268", title: "納瓦爾寶典 : 從白手起家到財務自由", hotNum: "172" },
+    { sid: "833555", title: "隨他們去", hotNum: "153" },
+    { sid: "805506", title: "Rewire神經可塑性", hotNum: "137" },
+  ];
+
+  it("maps scope to hotType and ranks entries", async () => {
+    const seen: unknown[] = [];
+    const catalog = new NlpiCatalog(hotTransport(rows, seen));
+    const result = await catalog.getHotBooks();
+    assert.deepEqual(seen[0], { f: { pageNo: 1, limit: 10, hotType: 2 } });
+    assert.equal(result.scope, "books");
+    assert.equal(result.total, 100);
+    assert.deepEqual(result.items[0], {
+      rank: 1,
+      bib_id: "801268",
+      title: "納瓦爾寶典 : 從白手起家到財務自由",
+      hot_score: 172,
+      url: "https://ipac.nlpi.edu.tw/bookDetail/801268",
+    });
+
+    await catalog.getHotBooks({ scope: "all", limit: 5 });
+    await catalog.getHotBooks({ scope: "cumulative", limit: 5 });
+    assert.equal((seen[1] as { f: { hotType: number } }).f.hotType, 1);
+    assert.equal((seen[2] as { f: { hotType: number } }).f.hotType, 3);
+  });
+
+  it("keeps overall ranks when offset is used", async () => {
+    const catalog = new NlpiCatalog(hotTransport(rows));
+    const result = await catalog.getHotBooks({ limit: 1, offset: 1 });
+    assert.equal(result.items.length, 1);
+    assert.equal(result.items[0].rank, 2);
+    assert.equal(result.items[0].bib_id, "833555");
+  });
+
+  it("stops past the top 100", async () => {
+    const catalog = new NlpiCatalog({
+      async graphql(): Promise<RawIpacResponse> {
+        throw new Error("should not be called");
+      },
+    });
+    const result = await catalog.getHotBooks({ offset: 100 });
+    assert.equal(result.items.length, 0);
+    assert.equal(result.message, "館方只提供前 100 名。");
+  });
+
+  it("treats a missing list as a format error", async () => {
+    const catalog = new NlpiCatalog({
+      async graphql(): Promise<RawIpacResponse> {
+        return { data: {} };
+      },
+    });
+    await assert.rejects(catalog.getHotBooks(), (error: unknown) => {
+      return error instanceof CatalogError && error.code === "PARSE_ERROR";
+    });
+  });
+});

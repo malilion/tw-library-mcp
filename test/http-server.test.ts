@@ -117,7 +117,7 @@ describe("HTTP 模式", () => {
     const tools = await client.listTools();
     assert.deepEqual(
       tools.tools.map((tool) => tool.name).sort(),
-      ["check_reading_list", "get_book_holdings", "search_books", "search_ebooks"],
+      ["check_reading_list", "get_book_holdings", "get_hot_books", "search_books", "search_ebooks"],
     );
     const result = await client.callTool({ name: "get_book_holdings", arguments: { bib_id: "7" } });
     const body = JSON.parse((result.content as Array<{ text: string }>)[0].text);

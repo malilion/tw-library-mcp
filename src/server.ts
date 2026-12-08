@@ -10,7 +10,7 @@ import { IpacHttp, NlpiCatalog, type IpacTransport } from "./sources/nlpiIpac.js
 import { TaiwanEbookSource } from "./sources/taiwanEbook.js";
 import type { ReadingListInput, ReadingListResult } from "./types.js";
 
-export const SERVER_VERSION = "1.2.0";
+export const SERVER_VERSION = "1.3.0";
 
 const textArgument = z.union([z.string(), z.number()]).transform((value) => String(value));
 
@@ -64,6 +64,7 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
     ntpc: new Catalog(backends.ntpc, preferences.ntpcBranches ?? []),
     nlpi: new NlpiCatalog(backends.nlpi, preferences.nlpiBranches ?? []),
   };
+  const nlpiCatalog = catalogs.nlpi as NlpiCatalog;
   const ebooks = backends.ebooks;
   const ebookPlatforms = ebooks.platforms as [string, ...string[]];
   const server = new McpServer(
@@ -75,7 +76,8 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
       instructions: [
         "這是新北市立圖書館、國立公共資訊圖書館的紙本館藏，以及公共圖書館電子書平台的公開書目查詢。不能登入、借閱、預約、續借，也不能查個人借閱。",
         "紙本書用 search_books、get_book_holdings、check_reading_list。library 預設 ntpc（新北市立圖書館）；問國資圖、國立公共資訊圖書館或台中黎明、南投中興分館時用 nlpi。bib_id 只在同一館內有效，查分館時要帶同一個 library。",
-        "電子書用 search_ebooks，一次查國資圖電子書服務平台、台灣雲端書庫（新北市、教育雲）和國家圖書館的臺灣華文電子書庫。臺灣華文電子書庫是免費線上閱讀，不用借。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
+        "問熱門書、最多人借的書時用 get_hot_books。目前只有國資圖提供公開排行，新北市立圖書館沒有；熱門度的算法和統計期間館方沒有說明，回答時不要說成確定的借閱次數。",
+      "電子書用 search_ebooks，一次查國資圖電子書服務平台、台灣雲端書庫（新北市、教育雲）和國家圖書館的臺灣華文電子書庫。臺灣華文電子書庫是免費線上閱讀，不用借。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
         "紙本書先用 search_books。書名、作者、ISBN 或出版者完全對上的書目會排前面；同一筆完全對上的重複書目，才依實際冊數排序。其餘結果維持館方順序。每筆書目已附總冊數、在架冊數和預約人數。要看後面的結果就用 offset。",
         "再用 get_book_holdings 看各分館。先看 status_counts、branch_summary 和 earliest_due_date；不需要每一筆複本時加上 holdings_limit。",
         "問特定分館時使用 branch_filter。多個名稱用「或」、頓號或逗號分隔。",
@@ -220,6 +222,46 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
           only_available,
         });
         return jsonResult(result);
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_hot_books",
+    {
+      title: "熱門借閱排行",
+      description:
+        "列出國立公共資訊圖書館的熱門借閱排行（館方最多提供前 100 名）。scope 預設 books：一般圖書，不含漫畫套書和雜誌；all：含漫畫套書和雜誌，整套或整份只算一筆，所以常排前面；cumulative：歷年累計。每筆有名次、書目編號、書名、熱門度和館藏頁網址；要看在架狀況，用 bib_id 和 library=nlpi 呼叫 get_book_holdings。熱門度是館方系統給的數字，館方沒有說明是借閱次數還是自訂分數，也沒有說明統計期間，回答時要照實說。新北市立圖書館沒有公開的排行資料，問新北市圖的熱門書時要說明查不到，可以改提供國資圖的排行。",
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: true,
+      },
+      inputSchema: {
+        scope: z
+          .enum(["books", "all", "cumulative"])
+          .optional()
+          .describe("books 一般圖書（預設）、all 含漫畫套書和雜誌、cumulative 歷年累計"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .describe("回傳幾筆，1 到 50，預設 10"),
+        offset: z
+          .number()
+          .int()
+          .min(0)
+          .max(99)
+          .optional()
+          .describe("略過前面幾名。預設 0"),
+      },
+    },
+    async ({ scope, limit, offset }) => {
+      try {
+        return jsonResult(await nlpiCatalog.getHotBooks({ scope, limit, offset }));
       } catch (error) {
         return jsonResult(toErrorBody(error), true);
       }
