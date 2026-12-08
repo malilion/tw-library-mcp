@@ -110,7 +110,8 @@ export interface BookHoldingsInput {
 export type EbookPlatform =
   | "nlpi_ebook"
   | "ebookservice_ntpc"
-  | "ebookservice_oidc";
+  | "ebookservice_oidc"
+  | "taiwanebook";
 
 export type EbookSearchType = "all" | "title" | "author" | "isbn" | "publisher";
 

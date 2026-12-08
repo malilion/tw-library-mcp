@@ -266,3 +266,73 @@ describe("國資圖紙本館藏", () => {
     assert.equal(result.message, "國資圖查無符合「不存在的書」的紙本書目。");
   });
 });
+
+describe("臺灣華文電子書庫", () => {
+  const page = `
+    <span>第 1 - 2 筆，總共 <b>2</b> 筆資訊</span>
+    <div class="ui divided items">
+      <div class="item">
+        <div class="content">
+          <a class="header"
+             href="https://taiwanebook.ncl.edu.tw/zh-tw/book/NTUL-9900007230">台灣史 </a>
+          <div class="meta">
+            <span class="author">馬銳籌著</span><br>
+            <span class="date">1949</span><br>
+            <span
+              class="publisher">不詳</span><br>
+          </div>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <a class="header" href="https://taiwanebook.ncl.edu.tw/zh-tw/book/GOV-1">雲林&amp;民俗</a>
+          <span class="author">林茂賢</span><span class="date">2008</span>
+          <span class="publisher">雲林縣政府文化處</span><span class="publisher">雲林縣</span>
+        </div>
+      </div>
+    </div>`;
+
+  it("builds the same queries as the website", async () => {
+    const { buildQuery } = await import("../src/sources/taiwanEbook.ts");
+    assert.equal(buildQuery("台灣", "all"), '"台灣"');
+    assert.equal(buildQuery("馬銳籌", "author"), "Creator_s:*馬銳籌*");
+    assert.equal(buildQuery("9789570000000", "all"), "ISBN_s:*9789570000000*");
+    assert.equal(buildQuery('台灣"史*', "title"), "MainTitle_s:*台灣 史*");
+  });
+
+  it("parses the result list", async () => {
+    const { TaiwanEbookSource } = await import("../src/sources/taiwanEbook.ts");
+    let requested = "";
+    const source = new TaiwanEbookSource({
+      async page(url) {
+        requested = url;
+        return page;
+      },
+    });
+    const result = await source.search({ keyword: "馬銳籌", search_type: "author" });
+    assert.equal(
+      requested,
+      `https://taiwanebook.ncl.edu.tw/zh-tw/search/all/${encodeURIComponent("Creator_s:*馬銳籌*")}/all/asc/grid/1`,
+    );
+    assert.equal(result.total_results, 2);
+    assert.equal(result.items[0].id, "NTUL-9900007230");
+    assert.equal(result.items[0].title, "台灣史");
+    assert.equal(result.items[0].publisher, "");
+    assert.equal(result.items[0].pub_year, "1949");
+    assert.equal(result.items[0].can_borrow_now, true);
+    assert.equal(result.items[1].title, "雲林&民俗");
+    assert.equal(result.items[1].publisher, "雲林縣政府文化處");
+  });
+
+  it("reports no results", async () => {
+    const { TaiwanEbookSource } = await import("../src/sources/taiwanEbook.ts");
+    const source = new TaiwanEbookSource({
+      async page() {
+        return "<div>檢索結果 查無資料</div>";
+      },
+    });
+    const result = await source.search({ keyword: "SEO" });
+    assert.equal(result.total_results, 0);
+    assert.equal(result.message, "臺灣華文電子書庫查無符合「SEO」的電子書。");
+  });
+});

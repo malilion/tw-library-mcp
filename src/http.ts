@@ -98,16 +98,40 @@ export class SourceHttp {
   private readonly limiter: RateLimiter;
   private readonly cache: TtlCache;
   private readonly label: string;
+  private readonly retries: number;
+  private readonly timeoutMs: number;
 
-  constructor(label: string, options: { minIntervalMs?: number; cacheTtlMs?: number } = {}) {
+  constructor(
+    label: string,
+    options: { minIntervalMs?: number; cacheTtlMs?: number; retries?: number; timeoutMs?: number } = {},
+  ) {
     this.label = label;
+    this.retries = options.retries ?? 0;
+    this.timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
     this.limiter = new RateLimiter(options.minIntervalMs ?? 600);
     this.cache = new TtlCache(options.cacheTtlMs ?? 8 * 60_000);
   }
 
   text(request: SourceRequest): Promise<string> {
     const key = `${request.method ?? "GET"} ${request.url} ${request.body ?? ""}`;
-    return this.cache.getOrLoad(key, () => this.fetchText(request));
+    return this.cache.getOrLoad(key, () => this.fetchWithRetry(request));
+  }
+
+  /** 連線失敗（例如主機偶爾給錯憑證）和 502、503、504 重試；逾時和其他 HTTP 錯誤不重試。 */
+  private async fetchWithRetry(request: SourceRequest): Promise<string> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.fetchText(request);
+      } catch (error) {
+        const retryable =
+          error instanceof CatalogError &&
+          error.code === "HTTP_ERROR" &&
+          (error.message.startsWith("目前無法連線") || /HTTP 50[234]/.test(error.message));
+        if (!retryable || attempt >= this.retries) {
+          throw error;
+        }
+      }
+    }
   }
 
   async json<T>(request: SourceRequest): Promise<T> {
@@ -138,7 +162,7 @@ export class SourceHttp {
             ...request.headers,
           },
           body: request.body,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(this.timeoutMs),
         });
         const text = await response.text();
         if (response.status >= 400) {
@@ -156,7 +180,7 @@ export class SourceHttp {
         if (isTimeout(error)) {
           throw new CatalogError(
             "NETWORK_TIMEOUT",
-            `向${this.label}查詢超過 10 秒沒有回應，請稍後再試。`,
+            `向${this.label}查詢超過 ${Math.round(this.timeoutMs / 1000)} 秒沒有回應，請稍後再試。`,
             request.pageUrl,
           );
         }
