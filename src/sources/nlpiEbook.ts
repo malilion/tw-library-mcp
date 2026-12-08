@@ -339,11 +339,12 @@ export class NlpiEbookSource implements EbookSource {
       if (!result || !result.info) {
         throw parseError(pageUrl);
       }
-      total = Number(result.info.total ?? 0) || 0;
-      if (result.info.isNotFound || total === 0) {
+      // 沒有完全對上時 isNotFound 會是 true，但仍會回傳模糊比對的結果，所以只看有沒有資料。
+      const data = result.data ?? [];
+      total = data.length === 0 && offset === 0 ? 0 : Number(result.info.total ?? 0) || 0;
+      if (data.length === 0) {
         break;
       }
-      const data = result.data ?? [];
       books.push(...data);
       if (data.length < PAGE_SIZE) {
         break;

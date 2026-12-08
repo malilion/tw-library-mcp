@@ -2,7 +2,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { Catalog, readPreferredBranches } from "./catalog.js";
+import { Catalog, readPreferredBranches, type BookCatalog } from "./catalog.js";
+import { NlpiCatalog } from "./sources/nlpiIpac.js";
+import type { ReadingListInput, ReadingListResult } from "./types.js";
 import { toErrorBody } from "./errors.js";
 import { EbookCatalog } from "./sources/ebook.js";
 import { NlpiEbookSource } from "./sources/nlpiEbook.js";
@@ -11,7 +13,16 @@ import { EBOOKSERVICE_SITES, EbookserviceSource } from "./sources/ebookservice.j
 const textArgument = z.union([z.string(), z.number()]).transform((value) => String(value));
 
 const preferredBranches = readPreferredBranches(process.env.NTPC_PREFERRED_BRANCHES);
-const catalog = new Catalog(undefined, preferredBranches);
+const catalogs: Record<"ntpc" | "nlpi", BookCatalog & {
+  checkReadingList(input: ReadingListInput): Promise<ReadingListResult>;
+}> = {
+  ntpc: new Catalog(undefined, preferredBranches),
+  nlpi: new NlpiCatalog(undefined, readPreferredBranches(process.env.NLPI_PREFERRED_BRANCHES)),
+};
+const libraryArgument = z
+  .enum(["ntpc", "nlpi"])
+  .optional()
+  .describe("查哪一館：ntpc 新北市立圖書館（預設）、nlpi 國立公共資訊圖書館（台中，含黎明、中興分館）");
 const ebooks = new EbookCatalog([
   new NlpiEbookSource(),
   ...EBOOKSERVICE_SITES.map((site) => new EbookserviceSource(site)),
@@ -20,16 +31,18 @@ const ebookPlatforms = ebooks.platforms as [string, ...string[]];
 const server = new McpServer(
   {
     name: "ntpc-library-mcp",
-    version: "1.0.0",
+    version: "1.1.0",
   },
   {
     instructions: [
-      "這是新北市立圖書館的公開館藏查詢。不能登入、預約、續借，也不能查個人借閱。",
-      "先用 search_books。書名、作者、ISBN 或出版者完全對上的書目會排前面；同一筆完全對上的重複書目，才依實際冊數排序。其餘結果維持館方順序。每筆書目已附總冊數、在架冊數和預約人數。要看後面的結果就用 offset。",
+      "這是新北市立圖書館、國立公共資訊圖書館的紙本館藏，以及公共圖書館電子書平台的公開書目查詢。不能登入、借閱、預約、續借，也不能查個人借閱。",
+      "紙本書用 search_books、get_book_holdings、check_reading_list。library 預設 ntpc（新北市立圖書館）；問國資圖、國立公共資訊圖書館或台中黎明、南投中興分館時用 nlpi。bib_id 只在同一館內有效，查分館時要帶同一個 library。",
+      "電子書用 search_ebooks，一次查國資圖電子書服務平台和台灣雲端書庫（新北市、教育雲）。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
+      "紙本書先用 search_books。書名、作者、ISBN 或出版者完全對上的書目會排前面；同一筆完全對上的重複書目，才依實際冊數排序。其餘結果維持館方順序。每筆書目已附總冊數、在架冊數和預約人數。要看後面的結果就用 offset。",
       "再用 get_book_holdings 看各分館。先看 status_counts、branch_summary 和 earliest_due_date；不需要每一筆複本時加上 holdings_limit。",
       "問特定分館時使用 branch_filter。多個名稱用「或」、頓號或逗號分隔。",
       "branch_filter 和 only_available 只篩 holdings。total_copies、available_copies、reservation_count 仍是整本書的數字。",
-      "環境變數 NTPC_PREFERRED_BRANCHES 只決定館藏的顯示順序，不會改成另一種篩選。",
+      "環境變數 NTPC_PREFERRED_BRANCHES、NLPI_PREFERRED_BRANCHES 只決定兩館館藏的顯示順序，不會改成另一種篩選。",
       "一次查多筆關鍵字用 check_reading_list。它使用和單筆查詢相同的 search_type、branch_filter、only_available。書名、作者、ISBN 都可以，一次最多 10 筆。",
       "查無資料時清單是空的並附上 message，這表示館方沒有符合的資料。",
     ].join("\n"),
@@ -46,9 +59,9 @@ function jsonResult(data: unknown, isError = false) {
 server.registerTool(
   "search_books",
   {
-    title: "搜尋新北市立圖書館書目",
+    title: "搜尋紙本館藏書目",
     description:
-      "用關鍵字搜尋新北市立圖書館的公開館藏書目。search_type 可指定全欄位、書名、作者、ISBN、出版者或主題。回傳書目編號、書名、作者、出版者、出版年、ISBN、館藏頁網址，以及總冊數、在架冊數和預約人數。和這次查詢欄位完全對上的結果會排前面；只有這種重複書目才依實際冊數排序。offset 可略過前面的結果。查無資料時回傳空陣列與提示，不丟出例外。",
+      "用關鍵字搜尋新北市立圖書館（library=ntpc，預設）或國立公共資訊圖書館（library=nlpi）的紙本館藏書目。國資圖的搜尋結果沒有 ISBN，冊數是逐筆查館藏算出來的，所以比較慢。search_type 可指定全欄位、書名、作者、ISBN、出版者或主題。回傳書目編號、書名、作者、出版者、出版年、ISBN、館藏頁網址，以及總冊數、在架冊數和預約人數。和這次查詢欄位完全對上的結果會排前面；只有這種重複書目才依實際冊數排序。offset 可略過前面的結果。查無資料時回傳空陣列與提示，不丟出例外。",
     annotations: {
       readOnlyHint: true,
       openWorldHint: true,
@@ -75,11 +88,12 @@ server.registerTool(
         .max(80)
         .optional()
         .describe("略過前面幾筆。預設 0。一次最多整理前 100 筆"),
+      library: libraryArgument,
     },
   },
-  async ({ keyword, search_type, limit, offset }) => {
+  async ({ keyword, search_type, limit, offset, library }) => {
     try {
-      const result = await catalog.searchBooks({ keyword, search_type, limit, offset });
+      const result = await catalogs[library ?? "ntpc"].searchBooks({ keyword, search_type, limit, offset });
       return jsonResult(result);
     } catch (error) {
       return jsonResult(toErrorBody(error), true);
@@ -92,7 +106,7 @@ server.registerTool(
   {
     title: "查詢各分館館藏狀態",
     description:
-      "用 search_books 取得的 bib_id 查同一本書在各分館的索書號、館藏狀態、可否預約與應還日，並附上總冊數、在架冊數、預約人數、狀態統計、各分館摘要，以及最早應還日。branch_filter 用分館名稱關鍵字過濾，多個名稱可用「或」、頓號或逗號分隔。only_available 為 true 時只回傳目前在架上的複本。過濾不會改變全書的總冊數、在架冊數與預約人數。holdings_limit 可限制明細筆數，摘要仍涵蓋全部符合的複本。環境變數 NTPC_PREFERRED_BRANCHES 只會把這些分館排到前面。查無書目或沒有符合的分館時回傳空清單與提示。",
+      "用 search_books 取得的 bib_id 查同一本書在各分館（library 要和搜尋時相同）的索書號、館藏狀態、可否預約與應還日，並附上總冊數、在架冊數、預約人數、狀態統計、各分館摘要，以及最早應還日。branch_filter 用分館名稱關鍵字過濾，多個名稱可用「或」、頓號或逗號分隔。only_available 為 true 時只回傳目前在架上的複本。過濾不會改變全書的總冊數、在架冊數與預約人數。holdings_limit 可限制明細筆數，摘要仍涵蓋全部符合的複本。環境變數 NTPC_PREFERRED_BRANCHES 只會把這些分館排到前面。查無書目或沒有符合的分館時回傳空清單與提示。",
     annotations: {
       readOnlyHint: true,
       openWorldHint: true,
@@ -116,11 +130,12 @@ server.registerTool(
         .max(200)
         .optional()
         .describe("明細最多回傳幾筆。不填則回傳全部。狀態統計和分館摘要不受這個上限影響"),
+      library: libraryArgument,
     },
   },
-  async ({ bib_id, branch_filter, only_available, holdings_limit }) => {
+  async ({ bib_id, branch_filter, only_available, holdings_limit, library }) => {
     try {
-      const result = await catalog.getBookHoldings({
+      const result = await catalogs[library ?? "ntpc"].getBookHoldings({
         bib_id,
         branch_filter,
         only_available,
@@ -138,7 +153,7 @@ server.registerTool(
   {
     title: "批次查詢書單在架狀態",
     description:
-      "一次查多筆關鍵字，整理成館藏總表。每一筆使用和 search_books、get_book_holdings 相同的 search_type、branch_filter、only_available。書名、作者、ISBN 都可以。回傳對上的書目、總冊數、在架冊數、預約人數，以及篩選後的分館複本；複本太多時會截斷並標明剩餘筆數。常用分館只影響複本的排列順序。titles 可傳陣列，或用換行、頓號、分號分隔。一次最多 10 筆。某一筆查不到時，該列帶 message，其他筆仍會繼續查。",
+      "一次查多筆關鍵字，整理成新北市立圖書館（預設）或國資圖（library=nlpi）的館藏總表。每一筆使用和 search_books、get_book_holdings 相同的 search_type、branch_filter、only_available。書名、作者、ISBN 都可以。回傳對上的書目、總冊數、在架冊數、預約人數，以及篩選後的分館複本；複本太多時會截斷並標明剩餘筆數。常用分館只影響複本的排列順序。titles 可傳陣列，或用換行、頓號、分號分隔。一次最多 10 筆。某一筆查不到時，該列帶 message，其他筆仍會繼續查。",
     annotations: {
       readOnlyHint: true,
       openWorldHint: true,
@@ -159,11 +174,12 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("是否只在總表列出目前在架上的複本。預設 false"),
+      library: libraryArgument,
     },
   },
-  async ({ titles, search_type, branch_filter, only_available }) => {
+  async ({ titles, search_type, branch_filter, only_available, library }) => {
     try {
-      const result = await catalog.checkReadingList({
+      const result = await catalogs[library ?? "ntpc"].checkReadingList({
         titles,
         search_type,
         branch_filter,
