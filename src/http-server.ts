@@ -153,7 +153,7 @@ export function createHttpHandler(options: HttpOptions, backends: Backends = cre
     if (options.authToken) {
       const token = presentedToken(req, url);
       if (!token || !tokenMatches(token, options.authToken)) {
-        rpcError(res, 401, "缺少或錯誤的連線密鑰。", { "WWW-Authenticate": 'Bearer realm="ntpc-library-mcp"' });
+        rpcError(res, 401, "缺少或錯誤的連線密鑰。", { "WWW-Authenticate": 'Bearer realm="tw-library-mcp"' });
         return;
       }
     }
@@ -250,7 +250,7 @@ async function main(): Promise<void> {
   });
   server.listen(port, host, () => {
     const auth = options.authToken ? "需要密鑰" : "未設密鑰，只接受本機連線";
-    console.error(`ntpc-library-mcp ${SERVER_VERSION} 在 http://${host}:${port}/mcp 等待連線（${auth}）`);
+    console.error(`tw-library-mcp ${SERVER_VERSION} 在 http://${host}:${port}/mcp 等待連線（${auth}）`);
   });
   const shutdown = () => {
     server.close(() => process.exit(0));

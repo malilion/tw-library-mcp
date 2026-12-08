@@ -68,7 +68,7 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
   const ebookPlatforms = ebooks.platforms as [string, ...string[]];
   const server = new McpServer(
     {
-      name: "ntpc-library-mcp",
+      name: "tw-library-mcp",
       version: SERVER_VERSION,
     },
     {

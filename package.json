@@ -1,11 +1,11 @@
 {
-  "name": "ntpc-library-mcp",
+  "name": "tw-library-mcp",
   "version": "1.2.0",
-  "description": "新北市立圖書館、國立公共資訊圖書館與公共圖書館電子書平台的公開館藏查詢 MCP server",
+  "description": "臺灣公共圖書館館藏查詢 MCP server：新北市立圖書館、國立公共資訊圖書館的紙本館藏，以及國資圖電子書、台灣雲端書庫、臺灣華文電子書庫",
   "type": "module",
   "bin": {
-    "ntpc-library-mcp": "dist/index.js",
-    "ntpc-library-mcp-http": "dist/http-server.js"
+    "tw-library-mcp": "dist/index.js",
+    "tw-library-mcp-http": "dist/http-server.js"
   },
   "scripts": {
     "build": "tsc",
