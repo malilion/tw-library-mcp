@@ -212,7 +212,7 @@ export function collectTitles(value: string | string[]): string[] {
   return titles;
 }
 
-function isbnToken(keyword: string): string | undefined {
+export function isbnToken(keyword: string): string | undefined {
   const compact = keyword.trim().replace(/[\s-]/g, "");
   if (/^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(compact)) {
     return compact.toUpperCase();
@@ -323,7 +323,7 @@ function byRelevance(books: RawSearchBook[], keyword: string, searchType: Search
     .map((entry) => entry.book);
 }
 
-function countNumber(value: number | string | undefined, fallback: number): number {
+export function countNumber(value: number | string | undefined, fallback: number): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
@@ -513,102 +513,120 @@ export class Catalog {
     return result;
   }
 
-  async checkReadingList(input: ReadingListInput): Promise<ReadingListResult> {
-    const queries = collectTitles(input.titles);
-    if (queries.length === 0) {
-      return {
-        preferred_branches: this.preferredBranches,
-        items: [],
-        message: "請輸入至少一個書名。",
-      };
-    }
-    if (queries.length > READING_LIST_LIMIT) {
-      return {
-        preferred_branches: this.preferredBranches,
-        items: [],
-        message: `一次最多查詢 ${READING_LIST_LIMIT} 本書，請分成幾次。`,
-      };
-    }
-
-    const items: ReadingListItem[] = [];
-    for (const query of queries) {
-      items.push(await this.readingListItem(query, input));
-    }
-    return { preferred_branches: this.preferredBranches, items };
-  }
-
-  private async readingListItem(query: string, input: ReadingListInput): Promise<ReadingListItem> {
-    const blank = (message?: string): ReadingListItem => ({
-      query,
-      bib_id: "",
-      title: "",
-      author: "",
-      publisher: "",
-      pub_year: "",
-      isbn: "",
-      url: "",
-      total_copies: 0,
-      available_copies: 0,
-      reservation_count: 0,
-      holdings: [],
-      status_counts: [],
-      branch_summary: [],
-      earliest_due_date: null,
-      ...(message ? { message } : {}),
-    });
-
-    try {
-      const searchType = input.search_type ?? "all";
-      const found = await this.searchBooks({
-        keyword: query,
-        search_type: isbnToken(query) && searchType !== "author" ? "isbn" : searchType,
-        limit: 1,
-      });
-      const book = found.items[0];
-      if (!book) {
-        return blank(found.message ?? `查無符合「${query}」的書目。`);
-      }
-
-      const holdings = await this.getBookHoldings({
-        bib_id: book.bib_id,
-        branch_filter: input.branch_filter,
-        only_available: input.only_available,
-      });
-      const listed = holdings.holdings.slice(0, MAX_LISTED_HOLDINGS);
-      const omitted = holdings.holdings.length - listed.length;
-      let message = holdings.message;
-      if (omitted > 0) {
-        const note = `另有 ${omitted} 筆館藏未列入總表。`;
-        message = message ? `${message} ${note}` : note;
-      }
-
-      return {
-        query,
-        bib_id: book.bib_id,
-        title: holdings.title || book.title,
-        author: book.author,
-        publisher: book.publisher,
-        pub_year: book.pub_year,
-        isbn: book.isbn,
-        url: book.url,
-        total_copies: holdings.total_copies,
-        available_copies: holdings.available_copies,
-        reservation_count: holdings.reservation_count,
-        holdings: listed,
-        ...(omitted > 0 ? { holdings_omitted: omitted } : {}),
-        status_counts: holdings.status_counts,
-        branch_summary: holdings.branch_summary,
-        earliest_due_date: holdings.earliest_due_date,
-        ...(message ? { message } : {}),
-      };
-    } catch (error) {
-      const body = toErrorBody(error);
-      return { ...blank(body.error.message), error: body.error };
-    }
+  checkReadingList(input: ReadingListInput): Promise<ReadingListResult> {
+    return checkReadingList(this, this.preferredBranches, input);
   }
 }
 
-function emptyHoldingsMessage(branchFilter: string, onlyAvailable: boolean): string {
+/** 能查書目和分館館藏的館藏目錄。新北市圖和國資圖都實作這個介面。 */
+export interface BookCatalog {
+  searchBooks(input: SearchBooksInput): Promise<SearchBooksResult>;
+  getBookHoldings(input: BookHoldingsInput): Promise<BookHoldingsResult>;
+}
+
+export async function checkReadingList(
+  catalog: BookCatalog,
+  preferredBranches: string[],
+  input: ReadingListInput,
+): Promise<ReadingListResult> {
+  const queries = collectTitles(input.titles);
+  if (queries.length === 0) {
+    return {
+      preferred_branches: preferredBranches,
+      items: [],
+      message: "請輸入至少一個書名。",
+    };
+  }
+  if (queries.length > READING_LIST_LIMIT) {
+    return {
+      preferred_branches: preferredBranches,
+      items: [],
+      message: `一次最多查詢 ${READING_LIST_LIMIT} 本書，請分成幾次。`,
+    };
+  }
+
+  const items: ReadingListItem[] = [];
+  for (const query of queries) {
+    items.push(await readingListItem(catalog, query, input));
+  }
+  return { preferred_branches: preferredBranches, items };
+}
+
+async function readingListItem(
+  catalog: BookCatalog,
+  query: string,
+  input: ReadingListInput,
+): Promise<ReadingListItem> {
+  const blank = (message?: string): ReadingListItem => ({
+    query,
+    bib_id: "",
+    title: "",
+    author: "",
+    publisher: "",
+    pub_year: "",
+    isbn: "",
+    url: "",
+    total_copies: 0,
+    available_copies: 0,
+    reservation_count: 0,
+    holdings: [],
+    status_counts: [],
+    branch_summary: [],
+    earliest_due_date: null,
+    ...(message ? { message } : {}),
+  });
+
+  try {
+    const searchType = input.search_type ?? "all";
+    const found = await catalog.searchBooks({
+      keyword: query,
+      search_type: isbnToken(query) && searchType !== "author" ? "isbn" : searchType,
+      limit: 1,
+    });
+    const book = found.items[0];
+    if (!book) {
+      return blank(found.message ?? `查無符合「${query}」的書目。`);
+    }
+
+    const holdings = await catalog.getBookHoldings({
+      bib_id: book.bib_id,
+      branch_filter: input.branch_filter,
+      only_available: input.only_available,
+    });
+    const listed = holdings.holdings.slice(0, MAX_LISTED_HOLDINGS);
+    const omitted = holdings.holdings.length - listed.length;
+    let message = holdings.message;
+    if (omitted > 0) {
+      const note = `另有 ${omitted} 筆館藏未列入總表。`;
+      message = message ? `${message} ${note}` : note;
+    }
+
+    return {
+      query,
+      bib_id: book.bib_id,
+      title: holdings.title || book.title,
+      author: book.author,
+      publisher: book.publisher,
+      pub_year: book.pub_year,
+      isbn: book.isbn,
+      url: book.url,
+      total_copies: holdings.total_copies,
+      available_copies: holdings.available_copies,
+      reservation_count: holdings.reservation_count,
+      holdings: listed,
+      ...(omitted > 0 ? { holdings_omitted: omitted } : {}),
+      status_counts: holdings.status_counts,
+      branch_summary: holdings.branch_summary,
+      earliest_due_date: holdings.earliest_due_date,
+      ...(message ? { message } : {}),
+    };
+  } catch (error) {
+    const body = toErrorBody(error);
+    return { ...blank(body.error.message), error: body.error };
+  }
+}
+
+export function emptyHoldingsMessage(branchFilter: string, onlyAvailable: boolean): string {
   if (branchFilter && onlyAvailable) {
     return `查無「${branchFilter}」目前在架上的館藏。`;
   }
