@@ -13,4 +13,8 @@ test
 scripts
 assets
 README.md
-ntpc-library-mcp-prd.md
+docs
+CHANGELOG.md
+SECURITY.md
+.github
+.claude

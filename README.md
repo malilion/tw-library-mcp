@@ -109,8 +109,20 @@ npm run build
 | `src/http.ts` | 共用的排隊、快取、逾時與錯誤處理 |
 | `test/` | 單元測試 |
 
-`ntpc-library-mcp-prd.md` 是專案初期只做新北市圖時的需求文件。版本紀錄見 [CHANGELOG](CHANGELOG.md)。
+[`docs/ntpc-library-mcp-prd.md`](docs/ntpc-library-mcp-prd.md) 是專案初期只做新北市圖時的需求文件。版本紀錄見 [CHANGELOG](CHANGELOG.md)。
 
 ## 問題回報
 
-館方網站改版時可能出現 `PARSE_ERROR`。遇到問題請到 [GitHub Issues](https://github.com/malilion/tw-library-mcp/issues) 回報，附上工具、參數和錯誤訊息。
+館方網站改版時可能出現 `PARSE_ERROR`。遇到問題請到 [GitHub Issues](https://github.com/malilion/tw-library-mcp/issues) 回報，附上工具、參數和錯誤訊息。安全性問題請照 [SECURITY.md](SECURITY.md) 私下回報。
+
+## 聲明
+
+這是個人開發的非官方工具，和新北市立圖書館、國立公共資訊圖書館、國家圖書館及各電子書平台都沒有關係，也沒有得到它們的背書。
+
+- 書目、館藏和電子書資料的權利屬於各館與平台，這個工具只是代為查詢它們公開的目錄，不保證資料正確或即時。借書前請以圖書館網站為準。
+- 程式內建的請求間隔和快取是為了不增加館方主機負擔，請不要調低，也不要拿來大量抓取資料。
+- 館方網站或介面改版時，查詢可能失效。
+
+## 授權
+
+[MIT](LICENSE)
