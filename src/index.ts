@@ -6,12 +6,16 @@ import { Catalog, readPreferredBranches } from "./catalog.js";
 import { toErrorBody } from "./errors.js";
 import { EbookCatalog } from "./sources/ebook.js";
 import { NlpiEbookSource } from "./sources/nlpiEbook.js";
+import { EBOOKSERVICE_SITES, EbookserviceSource } from "./sources/ebookservice.js";
 
 const textArgument = z.union([z.string(), z.number()]).transform((value) => String(value));
 
 const preferredBranches = readPreferredBranches(process.env.NTPC_PREFERRED_BRANCHES);
 const catalog = new Catalog(undefined, preferredBranches);
-const ebooks = new EbookCatalog([new NlpiEbookSource()]);
+const ebooks = new EbookCatalog([
+  new NlpiEbookSource(),
+  ...EBOOKSERVICE_SITES.map((site) => new EbookserviceSource(site)),
+]);
 const ebookPlatforms = ebooks.platforms as [string, ...string[]];
 const server = new McpServer(
   {
