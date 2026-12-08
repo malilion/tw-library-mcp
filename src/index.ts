@@ -4,11 +4,15 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { Catalog, readPreferredBranches } from "./catalog.js";
 import { toErrorBody } from "./errors.js";
+import { EbookCatalog } from "./sources/ebook.js";
+import { NlpiEbookSource } from "./sources/nlpiEbook.js";
 
 const textArgument = z.union([z.string(), z.number()]).transform((value) => String(value));
 
 const preferredBranches = readPreferredBranches(process.env.NTPC_PREFERRED_BRANCHES);
 const catalog = new Catalog(undefined, preferredBranches);
+const ebooks = new EbookCatalog([new NlpiEbookSource()]);
+const ebookPlatforms = ebooks.platforms as [string, ...string[]];
 const server = new McpServer(
   {
     name: "ntpc-library-mcp",
@@ -159,6 +163,65 @@ server.registerTool(
         titles,
         search_type,
         branch_filter,
+        only_available,
+      });
+      return jsonResult(result);
+    } catch (error) {
+      return jsonResult(toErrorBody(error), true);
+    }
+  },
+);
+
+server.registerTool(
+  "search_ebooks",
+  {
+    title: "搜尋電子書平台",
+    description:
+      "用關鍵字同時搜尋多個公共圖書館電子書平台的公開書目。每個平台各自回傳書目編號、書名、作者、出版者、出版年、ISBN、類型（ebook、audiobook、magazine）、格式、書目頁網址，以及平台有提供時的授權冊數、可借冊數、預約人數和一般讀者現在能不能直接借。platforms 可指定只查哪些平台，不填就全部查。某個平台查無資料時帶 message，連線失敗時帶 error，其他平台照常回傳。只查公開書目，不能登入、借閱或預約。",
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      keyword: textArgument
+        .pipe(z.string().trim().min(1))
+        .describe("搜尋關鍵字，可以是書名、作者、ISBN 或出版者"),
+      search_type: z
+        .enum(["all", "title", "author", "isbn", "publisher"])
+        .optional()
+        .describe("檢索類型：all 全欄位、title 書名、author 作者、isbn、publisher 出版者。預設 all"),
+      platforms: z
+        .array(z.enum(ebookPlatforms))
+        .optional()
+        .describe("要查的平台代號。不填就全部查"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(20)
+        .optional()
+        .describe("每個平台回傳筆數上限，1 到 20，預設 5"),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .max(80)
+        .optional()
+        .describe("每個平台略過前面幾筆。預設 0"),
+      only_available: z
+        .boolean()
+        .optional()
+        .describe("只列出現在可以借的書（平台支援時）。預設 false"),
+    },
+  },
+  async ({ keyword, search_type, platforms, limit, offset, only_available }) => {
+    try {
+      const result = await ebooks.search({
+        keyword,
+        search_type,
+        platforms: platforms as never,
+        limit,
+        offset,
         only_available,
       });
       return jsonResult(result);
