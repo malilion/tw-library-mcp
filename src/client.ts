@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv } from "node:crypto";
 import { CatalogError } from "./errors.js";
+import { RateLimiter, isTimeout, USER_AGENT } from "./http.js";
 
 const ORIGIN = "https://webpac.ntpclib.gov.tw";
 export const WEB_BASE = `${ORIGIN}/Miracle_rwd`;
@@ -78,19 +79,6 @@ interface CacheEntry {
   value: unknown;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-function isTimeout(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === "TimeoutError" || error.name === "AbortError")
-  );
-}
-
 function requestNonce(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
     const random = Math.floor(Math.random() * 16);
@@ -131,38 +119,6 @@ function decryptBody(payload: string, key: string, iv: string): string {
     decipher.update(Buffer.from(payload, "base64")),
     decipher.final(),
   ]).toString("utf8");
-}
-
-/**
- * 對館方公開 API 的請求排隊，讓每秒不超過大約兩次。
- * 下一個請求會等前一個結束，並補足最短間隔。
- */
-class RateLimiter {
-  private tail: Promise<void> = Promise.resolve();
-  private readonly minIntervalMs: number;
-
-  constructor(minIntervalMs: number) {
-    this.minIntervalMs = minIntervalMs;
-  }
-
-  schedule<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(async () => {
-      const started = Date.now();
-      try {
-        return await task();
-      } finally {
-        const remaining = this.minIntervalMs - (Date.now() - started);
-        if (remaining > 0) {
-          await sleep(remaining);
-        }
-      }
-    });
-    this.tail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  }
 }
 
 export class MiracleClient {
@@ -320,7 +276,7 @@ export class MiracleClient {
           method,
           headers: {
             Accept: "application/json, text/plain, */*",
-            "User-Agent": "ntpc-library-mcp/1.0",
+            "User-Agent": USER_AGENT,
             Referer: `${WEB_BASE}/`,
             "Api-Sign": signRequest(),
             "Api-Sign-Key": "1",

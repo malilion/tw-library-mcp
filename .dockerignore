@@ -1,0 +1,16 @@
+node_modules
+dist
+.git
+.gitignore
+.dockerignore
+Dockerfile
+fly.toml
+*.log
+.DS_Store
+.env
+.env.*
+test
+scripts
+assets
+README.md
+ntpc-library-mcp-prd.md

@@ -2,40 +2,57 @@
   <img src="assets/icon.png" width="128" alt="館藏查詢圖示：打開的書、書籤與放大鏡">
 </p>
 
-# 新北市立圖書館館藏查詢
+# 臺灣公共圖書館館藏查詢（tw-library-mcp）
 
-這是給 AI 助手用的 MCP server。接上之後，用平常的中文問新北市立圖書館的公開目錄就好：有沒有這本書、哪一分館在架上、索書號、最早什麼時候還、已經有多少人預約。
+給 AI 助手用的 MCP server。接上之後，用平常的中文問圖書館的公開目錄就好：有沒有這本書、哪一分館在架上、索書號、最早什麼時候還、已經有多少人預約，以及有沒有電子書可以借。
 
-伺服器只查公開目錄。登入、預約、續借和個人借閱都不在這裡。
+| 目錄 | 工具 |
+| --- | --- |
+| 新北市立圖書館紙本館藏 | `search_books`、`get_book_holdings`、`check_reading_list`（預設館） |
+| 國立公共資訊圖書館紙本館藏（台中總館、黎明分館、南投中興分館） | 同上，加上 `library: "nlpi"` |
+| 國資圖電子書服務平台 | `search_ebooks` |
+| 台灣雲端書庫@新北市、台灣雲端書庫@教育雲電子書 | `search_ebooks` |
+| 國家圖書館臺灣華文電子書庫（免費線上閱讀） | `search_ebooks` |
 
-## 怎麼接上
+只查公開目錄。登入、借閱、預約、續借和個人借閱紀錄都不在這裡。
+
+有兩種用法：
+
+- **本機**：在自己的電腦上用 Claude Desktop、Cursor 等客戶端，由客戶端啟動程式（stdio）。最簡單，見「本機使用」。
+- **遠端**：架在主機上，手機和 claude.ai 網頁版也能連（Streamable HTTP）。見「遠端模式」。
+
+## 本機使用
 
 需要 Node.js 20 以上。
 
 ```bash
 npm install
+```
+
+```bash
 npm run build
 ```
 
-建置完成後，把 `dist/index.js` 的絕對路徑寫進 MCP 設定。Claude Desktop 的檔案在 macOS 是 `~/Library/Application Support/Claude/claude_desktop_config.json`。Cursor 可以用 `~/.cursor/mcp.json`，或專案裡的 `.cursor/mcp.json`。
+建置完成後，把 `dist/index.js` 的絕對路徑寫進 MCP 設定。Claude Desktop 的設定檔在 macOS 是 `~/Library/Application Support/Claude/claude_desktop_config.json`，Windows 是 `%APPDATA%\Claude\claude_desktop_config.json`。Cursor 可以用 `~/.cursor/mcp.json`，或專案裡的 `.cursor/mcp.json`。
 
 ```json
 {
   "mcpServers": {
-    "ntpc-library": {
+    "tw-library": {
       "command": "node",
-      "args": ["/absolute/path/to/ntpc-library-mcp/dist/index.js"],
+      "args": ["/absolute/path/to/tw-library-mcp/dist/index.js"],
       "env": {
-        "NTPC_PREFERRED_BRANCHES": "板橋,總館"
+        "NTPC_PREFERRED_BRANCHES": "板橋,總館",
+        "NLPI_PREFERRED_BRANCHES": "黎明"
       }
     }
   }
 }
 ```
 
-把路徑換成你這台電腦上的 `dist/index.js`。存檔後重新載入 MCP。之後直接在對話裡問，客戶端會自己呼叫工具。這個程式走 stdio，不要在終端機另外開著它等結果。
+把路徑換成你電腦上 `dist/index.js` 的實際位置，存檔後重新載入 MCP。之後直接在對話裡問，客戶端會自己呼叫工具。這個程式走 stdio，不要在終端機另外開著它。
 
-`NTPC_PREFERRED_BRANCHES` 用逗號、頓號或「或」寫你常去的分館。這些分館會排在館藏清單前面，其他分館仍會出現。不需要就拿掉整段 `env`。
+`NTPC_PREFERRED_BRANCHES`（新北市圖）和 `NLPI_PREFERRED_BRANCHES`（國資圖）寫你常去的分館，用逗號、頓號或「或」分隔。這些分館會排在館藏清單前面，其他分館仍會列出。不需要就拿掉整段 `env`。
 
 ## 怎麼問
 
@@ -45,8 +62,10 @@ npm run build
 - 「ISBN 9789861755267 的索書號是什麼，板橋或總館借得到嗎？」
 - 「出版者是方智、主題跟習慣有關的書，先給我五本。」
 - 「這份書單幫我看在架狀況：人類大歷史、被討厭的勇氣、原子習慣。」
+- 「國資圖黎明分館有沒有《被討厭的勇氣》？」
+- 「《原子習慣》有電子書嗎？哪個平台現在借得到？」
 
-第一句會先搜尋，再拿書目編號查各分館。第二句可以用 ISBN 對上同一本書，並只看你點名的分館。第三句用出版者或主題縮小範圍。第四句一次查多本，某一本查不到，其他本仍會繼續。
+第一句會先搜尋，再拿書目編號查各分館。第二句可以用 ISBN 對上同一本書，並只看你點名的分館。第三句用出版者或主題縮小範圍。第四句一次查多本，某一本查不到，其他本仍會繼續。第五句改查國資圖紙本。第六句同時查各電子書平台。
 
 ## 有什麼功能
 
@@ -60,8 +79,11 @@ npm run build
 | `search_type` | 否 | `all`（預設）、`title`、`author`、`isbn`、`publisher`、`subject` |
 | `limit` | 否 | 回傳 1–20 筆，預設 5 |
 | `offset` | 否 | 略過前面幾筆，預設 0。一次最多整理前 100 筆 |
+| `library` | 否 | `ntpc` 新北市立圖書館（預設）、`nlpi` 國立公共資訊圖書館 |
 
-每一筆包含書目編號、書名、作者、出版者、出版年、ISBN、館藏頁網址，以及總冊數、在架冊數、預約人數。看到想要的書之後，用它的 `bib_id` 查分館。
+每一筆包含書目編號、書名、作者、出版者、出版年、ISBN、館藏頁網址，以及總冊數、在架冊數、預約人數。看到想要的書之後，用它的 `bib_id` 查分館。`bib_id` 只在同一館有效，查分館時要帶同一個 `library`。
+
+國資圖只列紙本，電子資源請用 `search_ebooks`。國資圖的搜尋結果沒有 ISBN；冊數、在架冊數和預約人數是逐筆查館藏算出來的，所以 `limit` 大時會慢一些。國資圖的預約人數是各複本預約人數的加總。
 
 ### 查各分館 `get_book_holdings`
 
@@ -73,6 +95,7 @@ npm run build
 | `branch_filter` | 否 | 分館名稱關鍵字。多個名稱用「或」、頓號或逗號分隔，例如 `板橋或總館` |
 | `only_available` | 否 | `true` 時只列出目前在架上的複本 |
 | `holdings_limit` | 否 | 明細最多幾筆，1–200。不填則列出全部符合的複本 |
+| `library` | 否 | 和 `search_books` 相同 |
 
 摘要始終涵蓋篩選後的每一本複本：
 
@@ -85,7 +108,7 @@ npm run build
 
 分館過濾和「只看在架」只影響清單與摘要。`total_copies`、`available_copies`、`reservation_count` 仍是整本書的數字。在架上的複本會排在前面；有設定常用分館時，那些分館再排得更前。
 
-館方的「在架」「借出」「預約保留」會寫成「在架上」「已借出」「預約中」。配送中、跨館轉送中、遺失處理等其他狀態保留原文。
+館方的「在架」「借出」「預約保留」（國資圖是「在架」「已被外借」「預約待取」）會寫成「在架上」「已借出」「預約中」。配送中、跨館轉送中、遺失處理等其他狀態保留原文。
 
 ### 批次書單 `check_reading_list`
 
@@ -97,10 +120,43 @@ npm run build
 | `search_type` | 否 | 和 `search_books` 相同。看起來像 ISBN 的項目會改以 ISBN 查，除非類型指定為作者 |
 | `branch_filter` | 否 | 和 `get_book_holdings` 相同 |
 | `only_available` | 否 | 和 `get_book_holdings` 相同 |
+| `library` | 否 | 和 `search_books` 相同 |
 
 每一列帶著對上的書目、整本書的冊數與預約人數、狀態統計、分館摘要和最早應還日。明細最多列 20 筆，其餘記在 `holdings_omitted`。某一筆逾時、改版或查無資料時，那一列自帶說明，後面的書繼續查。
 
+### 搜尋電子書 `search_ebooks`
+
+一次查幾個電子書平台，每個平台各回一份結果。
+
+| 參數 | 必填 | 說明 |
+| --- | --- | --- |
+| `keyword` | 是 | 書名、作者、ISBN 或出版者 |
+| `search_type` | 否 | `all`（預設）、`title`、`author`、`isbn`、`publisher` |
+| `platforms` | 否 | 只查哪些平台。不填就全部查 |
+| `limit` | 否 | 每個平台回傳 1–20 筆，預設 5 |
+| `offset` | 否 | 每個平台略過前面幾筆，預設 0 |
+| `only_available` | 否 | 只列現在借得到的書。目前只有國資圖電子書支援 |
+
+| 平台代號 | 平台 | 借閱方式 |
+| --- | --- | --- |
+| `nlpi_ebook` | 國資圖電子書服務平台 | 有授權冊數和預約人數。國資圖會員都能借「全國公共圖書館(國資圖)」那份授權，縣市授權只給該縣市讀者。借期 14 天 |
+| `ebookservice_ntpc` | 台灣雲端書庫@新北市 | 計次借閱，不限人數、不用排隊，所以沒有冊數。新北市圖讀者每月 10 本，借期 14 天 |
+| `ebookservice_oidc` | 台灣雲端書庫@教育雲電子書 | 教育雲帳號（師生）使用。計次借閱，一次 3 本，借期 7 天 |
+| `taiwanebook` | 國家圖書館臺灣華文電子書庫 | 公開授權，不用登入、不用借，書目頁直接線上閱讀。多為政府出版品與舊籍 |
+
+每筆電子書有書目編號、書名、作者、出版者、出版年、ISBN、類型（`ebook`、`audiobook`、`magazine`）、格式、書目頁網址，以及 `total_copies`、`available_copies`、`reservation_count`、`can_borrow_now`。平台沒有提供的數字是 `null`。國資圖另附 `licenses`，列出每個圖書館的授權冊數與可借冊數；`can_borrow_now` 是一般國資圖會員現在能不能直接借。
+
+臺灣華文電子書庫的全欄位檢索會把整個關鍵字當成一個詞組（和網站的簡易檢索相同），書名、作者、出版者、ISBN 則用網站的進階檢索。網站每頁 10 筆，偶爾回 503 或連線失敗，會自動重試兩次。
+
+台灣雲端書庫只有書名和全欄位兩種檢索。作者、出版者、ISBN 會先用全欄位查，再在結果裡篩一次。國資圖電子書沒有單獨的類型欄位，有聲書和雜誌是從書名判斷的。
+
+某個平台查無資料時帶 `message`，連線失敗時帶 `error`，其他平台照常回傳。
+
+HyRead 電子書還沒有接上，原因見「尚未支援」。
+
 ## 沒查到的時候
+
+館方目錄只做關鍵字比對，不懂語意。伺服器會在給 AI 助手的說明裡要求它：先把讀者的描述拆成書上可能出現的詞；查無資料時，依序改用較短的核心詞、近義詞或中英文寫法、館方主題詞（`search_type: "subject"`，例如「搜尋引擎」「網路行銷」）、作者或出版者、另一館或電子書平台再試，並說明換了哪些詞。
 
 查無資料仍是一次成功的查詢：清單是空的，並附上中文說明，例如查無這個關鍵字、查無這個書目編號，或你指定的分館目前沒有在架上的複本。
 
@@ -112,18 +168,123 @@ npm run build
 | `HTTP_ERROR` | 圖書館主機暫時無法連線 |
 | `PARSE_ERROR` | 回應格式和預期不同，多半是館方網站改版 |
 
+## 遠端模式
+
+同一套工具用 HTTP 提供，網址是 `/mcp`。採無狀態的 Streamable HTTP：每個請求各自處理，不保留 session。
+
+先在本機試跑。產生一組密鑰並記下來，連線時要用：
+
+```bash
+export MCP_AUTH_TOKEN=$(openssl rand -hex 32)
+```
+
+```bash
+echo $MCP_AUTH_TOKEN
+```
+
+```bash
+npm run build && npm run start:http
+```
+
+服務會在 `http://0.0.0.0:8787/mcp` 等待連線。
+
+| 環境變數 | 說明 |
+| --- | --- |
+| `MCP_AUTH_TOKEN` | 連線密鑰，至少 16 個字元。對外開放時必填；沒設定時只接受本機連線 |
+| `PORT` | 埠號，預設 8787 |
+| `HOST` | 監聽位址。有密鑰時預設 `0.0.0.0`，沒有時預設 `127.0.0.1` |
+| `MCP_RATE_LIMIT_PER_CLIENT` | 每個來源 IP 每分鐘最多幾次工具呼叫，預設 30 |
+| `MCP_RATE_LIMIT_GLOBAL` | 全站每分鐘最多幾次工具呼叫，預設 120 |
+| `MCP_CLIENT_IP_HEADER` | 代理提供的來源 IP 標頭，例如 Fly.io 的 `fly-client-ip`。設定時優先使用 |
+| `MCP_TRUST_PROXY` | 設 `1` 時從 `X-Forwarded-For` 最右邊一段取來源 IP。只在反向代理後面才開 |
+| `NTPC_PREFERRED_BRANCHES`、`NLPI_PREFERRED_BRANCHES` | 網址沒帶分館參數時的預設常用分館 |
+
+客戶端帶密鑰的方式有兩種：`Authorization: Bearer <密鑰>` 標頭，或不能自訂標頭時放在網址 `?key=<密鑰>`。放在網址的密鑰可能出現在代理或客戶端的紀錄裡，能用標頭就用標頭。
+
+每個人的常用分館用網址參數設定：
+
+```
+https://你的主機/mcp?key=<密鑰>&ntpc_branches=板橋,總館&nlpi_branches=黎明
+```
+
+- 所有連線共用同一份館方連線、快取和排隊，人多時館方主機收到的流量不會跟著人數倍增。
+- 只有工具呼叫計入限流，連線握手和列出工具不算。超過時回 HTTP 429 和 `Retry-After`。
+- `/healthz` 不需要密鑰，給部署平台做健康檢查。
+- 不提供 GET 串流和 session，GET `/mcp` 會回 405。
+- 目前只有一組共用密鑰，適合自己和少數人使用。要開放給很多人，建議另外加上 OAuth 或 Cloudflare Access。
+
+### 部署到 Fly.io（東京）
+
+專案附有 `Dockerfile` 和 `fly.toml`。先安裝 [flyctl](https://fly.io/docs/flyctl/install/) 並登入：
+
+```bash
+fly auth login
+```
+
+把 `fly.toml` 裡的 `app` 改成你自己的名稱（在 Fly.io 上不能重複），然後建立 app：
+
+```bash
+fly apps create 你的app名稱
+```
+
+產生連線密鑰並先存進密碼管理器。Fly 的 secrets 設定後就看不到原文：
+
+```bash
+openssl rand -hex 32
+```
+
+```bash
+fly secrets set MCP_AUTH_TOKEN=剛才產生的密鑰
+```
+
+部署。`--ha=false` 只開一台機器，因為限流計數存在記憶體裡，多台會各算各的：
+
+```bash
+fly deploy --ha=false
+```
+
+確認服務正常：
+
+```bash
+curl https://你的app名稱.fly.dev/healthz
+```
+
+連線網址是 `https://你的app名稱.fly.dev/mcp`。`fly.toml` 設定成沒人用時自動停機、有請求時再開機，所以閒置後的第一個請求會慢幾秒。要一直開著，把 `min_machines_running` 改成 `1`。
+
 ## 查詢節奏
 
 - 直接向館方公開 API 查詢，不開啟瀏覽器。
-- 每次請求至少間隔 0.6 秒。
+- 同一個館方主機的請求排隊：新北市圖至少間隔 0.6 秒，國資圖 0.3 秒，國資圖電子書和台灣雲端書庫 0.4 秒，臺灣華文電子書庫 0.5 秒。
 - 相同查詢在記憶體保留 8 分鐘。
-- 單次請求超過 10 秒會中止。
+- 單次請求超過 10 秒會中止；臺灣華文電子書庫的結果頁較大，放寬到 20 秒。
+
+## 尚未支援
+
+HyRead 電子書（`ebook.hyread.com.tw`、`ntpc.ebook.hyread.com.tw`、`nlpi.ebook.hyread.com.tw`）還沒有接上。HyRead 書店和國資圖的 HyRead 站有 Cloudflare 驗證，會擋程式查詢；新北市圖的 HyRead 站從開發環境連不上，無法確認它的查詢介面。國資圖電子書服務平台的書目已經涵蓋國資圖授權的電子書。
 
 ## 開發
 
 ```bash
 npm test
+```
+
+```bash
 npm run build
 ```
 
-`npm start` 會以 MCP stdio 模式等待客戶端。日常使用請從上面的 MCP 設定啟動。
+`npm start` 以 stdio 模式啟動，`npm run start:http` 以遠端模式啟動。
+
+| 檔案 | 內容 |
+| --- | --- |
+| `src/server.ts` | 工具定義與給 AI 助手的使用說明，兩種模式共用 |
+| `src/index.ts` | stdio 入口 |
+| `src/http-server.ts` | HTTP 入口：密鑰驗證、限流、網址參數 |
+| `src/catalog.ts`、`src/client.ts` | 新北市立圖書館 |
+| `src/sources/nlpiIpac.ts` | 國資圖紙本館藏 |
+| `src/sources/nlpiEbook.ts` | 國資圖電子書服務平台 |
+| `src/sources/ebookservice.ts` | 台灣雲端書庫 |
+| `src/sources/taiwanEbook.ts` | 臺灣華文電子書庫 |
+| `src/sources/ebook.ts` | 同時查多個電子書平台 |
+| `src/http.ts` | 共用的排隊、快取、逾時與錯誤處理 |
+
+`ntpc-library-mcp-prd.md` 是專案剛開始、只做新北市圖時的需求文件，保留作為紀錄。
