@@ -1,6 +1,6 @@
 import { CatalogError } from "./errors.js";
 
-export const USER_AGENT = "ntpc-library-mcp/1.1";
+export const USER_AGENT = "tw-library-mcp/1.2";
 export const REQUEST_TIMEOUT_MS = 10_000;
 
 export function sleep(ms: number): Promise<void> {
