@@ -23,8 +23,8 @@ import type {
   SearchType,
 } from "../types.js";
 
-const ORIGIN = "https://ipac.nlpi.edu.tw";
-const LABEL = "國立公共資訊圖書館館藏查詢";
+export const ORIGIN = "https://ipac.nlpi.edu.tw";
+export const LABEL = "國立公共資訊圖書館館藏查詢";
 const SEARCH_LIMIT_MAX = 100;
 const SEARCH_WINDOW = 40;
 const HOLDINGS_PAGE = 100;
@@ -50,7 +50,7 @@ const HOLDINGS_QUERY = `query getHoldByKeepSite($h: HoldForm){ getHoldByKeepSite
   info { total pageNo totalPage }
   list { values { ref { key value } } } } }`;
 
-const DETAIL_QUERY = `query bookdetail($id: Int){ getBookDetail(id:$id){
+export const DETAIL_QUERY = `query bookdetail($id: Int){ getBookDetail(id:$id){
   view { list { values { ref { key value } } } } values { key value } } }`;
 
 type KeyValues = Array<{ key?: string | null; value?: string | null }>;
@@ -64,10 +64,12 @@ export interface RawIpacResponse {
   data?: {
     search?: RawList | null;
     getHoldByKeepSite?: RawList | null;
+    hotbooks?: RawList | null;
     getBookDetail?: {
       view?: { list?: { values?: Array<{ ref?: KeyValues | null }> | null } | null } | null;
       values?: KeyValues | null;
     } | null;
+    [field: string]: unknown;
   } | null;
   error?: Array<{ message?: string }> | null;
   errors?: Array<{ message?: string }> | null;
@@ -87,7 +89,7 @@ export function toRecord(pairs: KeyValues | null | undefined): Record<string, st
   return record;
 }
 
-function bookUrl(id: string): string {
+export function bookUrl(id: string): string {
   return `${ORIGIN}/bookDetail/${encodeURIComponent(id)}`;
 }
 
@@ -96,11 +98,11 @@ function searchPageUrl(field: string, keyword: string): string {
   return `${ORIGIN}/search?${params.toString()}`;
 }
 
-function text(value: string | undefined): string {
+export function text(value: string | undefined): string {
   return cleanText(decodeEntities(value ?? ""));
 }
 
-function firstIsbn(value: string | undefined): string {
+export function firstIsbn(value: string | undefined): string {
   for (const part of (value ?? "").split(/[;；]/)) {
     const compact = part.replace(/[\s-]/g, "").match(/^(97[89]\d{10}|\d{9}[\dXx])/)?.[1];
     if (compact) {
@@ -169,7 +171,7 @@ function cookieValue(setCookies: string[], name: string): string | undefined {
   return value;
 }
 
-function parseError(pageUrl: string): CatalogError {
+export function parseError(pageUrl: string): CatalogError {
   return new CatalogError(
     "PARSE_ERROR",
     `${LABEL}的回應格式與預期不同，可能是網站改版。請改以瀏覽器開啟查詢頁。`,

@@ -63,6 +63,9 @@ export interface RawBookListResponse {
       itemAmount?: number | string;
       shelfAmount?: number | string;
       reserveAmount?: number | string;
+      borrowAmount?: number | string;
+      /** 預約人數（館方網頁標成「預約人數 / Holds」）。 */
+      rankAmount?: number | string;
     }>;
     message?: string;
   };
@@ -165,22 +168,65 @@ export class MiracleClient {
     );
   }
 
-  private async cachedPost<T>(path: string, body: unknown, pageUrl: string): Promise<T> {
+  /**
+   * 其他公開 API。POST 和搜尋一樣加密；GET 直接帶查詢字串，回應是一般 JSON。都有快取。
+   */
+  async call<T>(
+    method: "GET" | "POST",
+    path: string,
+    body: unknown,
+    pageUrl: string,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<T> {
+    if (method === "POST") {
+      return this.cachedPost<T>(path, body, pageUrl, timeoutMs);
+    }
+    const cacheKey = `GET ${path}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && cached.expires > Date.now()) {
+      return cached.value as T;
+    }
+    const text = await this.request("GET", path, undefined, pageUrl, timeoutMs);
+    let value: T;
+    try {
+      value = JSON.parse(text) as T;
+    } catch {
+      throw new CatalogError(
+        "PARSE_ERROR",
+        "館藏網站的回應格式與預期不同，可能是網站改版。請改以瀏覽器開啟查詢頁。",
+        pageUrl,
+      );
+    }
+    this.cache.set(cacheKey, { expires: Date.now() + CACHE_TTL_MS, value });
+    return value;
+  }
+
+  private async cachedPost<T>(
+    path: string,
+    body: unknown,
+    pageUrl: string,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<T> {
     const cacheKey = `${path}:${JSON.stringify(body)}`;
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expires > Date.now()) {
       return cached.value as T;
     }
 
-    const value = await this.post<T>(path, body, pageUrl);
+    const value = await this.post<T>(path, body, pageUrl, timeoutMs);
     this.cache.set(cacheKey, { expires: Date.now() + CACHE_TTL_MS, value });
     return value;
   }
 
-  private async post<T>(path: string, body: unknown, pageUrl: string): Promise<T> {
+  private async post<T>(
+    path: string,
+    body: unknown,
+    pageUrl: string,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<T> {
     const keys = await this.encryptionKeys(pageUrl);
     const encrypted = encryptBody(JSON.stringify(body), keys.key, keys.iv);
-    const text = await this.request("POST", path, encrypted, pageUrl);
+    const text = await this.request("POST", path, encrypted, pageUrl, timeoutMs);
     try {
       return this.decode<T>(text, keys);
     } catch (error) {
@@ -190,7 +236,7 @@ export class MiracleClient {
       this.keys = null;
       const refreshed = await this.encryptionKeys(pageUrl);
       const again = encryptBody(JSON.stringify(body), refreshed.key, refreshed.iv);
-      const retried = await this.request("POST", path, again, pageUrl);
+      const retried = await this.request("POST", path, again, pageUrl, timeoutMs);
       try {
         return this.decode<T>(retried, refreshed);
       } catch (retryError) {
@@ -269,6 +315,7 @@ export class MiracleClient {
     path: string,
     body: string | undefined,
     pageUrl: string,
+    timeoutMs = REQUEST_TIMEOUT_MS,
   ): Promise<string> {
     return this.limiter.schedule(async () => {
       try {
@@ -284,7 +331,7 @@ export class MiracleClient {
             ...(body ? { "Content-Type": "application/json" } : {}),
           },
           body,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         const text = await response.text();
         if (response.status >= 400) {
@@ -303,7 +350,7 @@ export class MiracleClient {
         if (isTimeout(error)) {
           throw new CatalogError(
             "NETWORK_TIMEOUT",
-            "向新北市立圖書館查詢超過 10 秒沒有回應，請稍後再試。",
+            `向新北市立圖書館查詢超過 ${Math.round(timeoutMs / 1000)} 秒沒有回應，請稍後再試。`,
             pageUrl,
           );
         }

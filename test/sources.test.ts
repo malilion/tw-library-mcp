@@ -9,6 +9,7 @@ import {
 } from "../src/sources/ebookservice.ts";
 import { NlpiEbookSource, type RawNlpiSearchResponse } from "../src/sources/nlpiEbook.ts";
 import { NlpiCatalog, type RawIpacResponse } from "../src/sources/nlpiIpac.ts";
+import { NlpiDiscovery } from "../src/sources/nlpiIpacExtras.ts";
 
 function kv(record: Record<string, string>) {
   return { ref: Object.entries(record).map(([key, value]) => ({ key, value })) };
@@ -334,5 +335,76 @@ describe("臺灣華文電子書庫", () => {
     const result = await source.search({ keyword: "SEO" });
     assert.equal(result.total_results, 0);
     assert.equal(result.message, "臺灣華文電子書庫查無符合「SEO」的電子書。");
+  });
+});
+
+describe("國資圖熱門排行", () => {
+  function hotTransport(rows: Array<Record<string, string>>, seen: unknown[] = []) {
+    return {
+      async graphql(_query: string, variables: unknown): Promise<RawIpacResponse> {
+        seen.push(variables);
+        return { data: { hotbooks: { info: { total: 100 }, list: { values: rows.map(kv) } } } };
+      },
+    };
+  }
+  const rows = [
+    { sid: "801268", title: "納瓦爾寶典 : 從白手起家到財務自由", hotNum: "172" },
+    { sid: "833555", title: "隨他們去", hotNum: "153" },
+    { sid: "805506", title: "Rewire神經可塑性", hotNum: "137" },
+  ];
+
+  it("maps rankings to the site's hotType and ranks entries", async () => {
+    const seen: unknown[] = [];
+    const discovery = new NlpiDiscovery(hotTransport(rows, seen));
+    const result = await discovery.hotBooks({});
+    assert.deepEqual(seen[0], { f: { pageNo: 1, limit: 10, hotType: 1 } });
+    assert.equal(result.ranking, "borrowed");
+    assert.equal(result.list_name, "熱門借閱");
+    assert.equal(result.total, 100);
+    assert.deepEqual(result.items[0], {
+      rank: 1,
+      id: "801268",
+      title: "納瓦爾寶典 : 從白手起家到財務自由",
+      url: "https://ipac.nlpi.edu.tw/bookDetail/801268",
+      score: 172,
+    });
+
+    await discovery.hotBooks({ ranking: "reserved", limit: 5 });
+    await discovery.hotBooks({ ranking: "viewed", limit: 5 });
+    await discovery.hotBooks({ ranking: "reviewed", limit: 5 });
+    assert.deepEqual(
+      seen.slice(1).map((entry) => (entry as { f: { hotType: number } }).f.hotType),
+      [2, 3, 4],
+    );
+  });
+
+  it("keeps overall ranks when offset is used", async () => {
+    const discovery = new NlpiDiscovery(hotTransport(rows));
+    const result = await discovery.hotBooks({ limit: 1, offset: 1 });
+    assert.equal(result.items.length, 1);
+    assert.equal(result.items[0].rank, 2);
+    assert.equal(result.items[0].id, "833555");
+  });
+
+  it("stops past the top 100", async () => {
+    const discovery = new NlpiDiscovery({
+      async graphql(): Promise<RawIpacResponse> {
+        throw new Error("should not be called");
+      },
+    });
+    const result = await discovery.hotBooks({ offset: 100 });
+    assert.equal(result.items.length, 0);
+    assert.equal(result.message, "館方只提供前 100 名。");
+  });
+
+  it("treats a missing list as a format error", async () => {
+    const discovery = new NlpiDiscovery({
+      async graphql(): Promise<RawIpacResponse> {
+        return { data: {} };
+      },
+    });
+    await assert.rejects(discovery.hotBooks({}), (error: unknown) => {
+      return error instanceof CatalogError && error.code === "PARSE_ERROR";
+    });
   });
 });

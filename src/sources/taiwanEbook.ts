@@ -3,13 +3,13 @@ import { SourceHttp } from "../http.js";
 import type { EbookItem, EbookSearchInput, EbookSearchType, EbookSourceResult } from "../types.js";
 import { isIsbn, normalizeEbookKeyword, type EbookSource } from "./ebook.js";
 
-const ORIGIN = "https://taiwanebook.ncl.edu.tw";
-const LABEL = "臺灣華文電子書庫";
+export const ORIGIN = "https://taiwanebook.ncl.edu.tw";
+export const LABEL = "臺灣華文電子書庫";
 /** 網站固定每頁 10 筆。 */
-const PAGE_SIZE = 10;
+export const PAGE_SIZE = 10;
 
 /** 進階檢索的欄位。網站把它們轉成 Solr 查詢，例如 Creator_s:*馬銳籌*。 */
-const FIELDS: Record<Exclude<EbookSearchType, "all">, string> = {
+const FIELDS: Record<Exclude<EbookSearchType, "all" | "fulltext">, string> = {
   title: "MainTitle_s",
   author: "Creator_s",
   isbn: "ISBN_s",
@@ -20,7 +20,7 @@ export interface TaiwanEbookTransport {
   page(url: string, pageUrl: string): Promise<string>;
 }
 
-class TaiwanEbookHttp implements TaiwanEbookTransport {
+export class TaiwanEbookHttp implements TaiwanEbookTransport {
   // 網站偶爾給出不符的憑證或回 503，重試兩次；結果頁可能很大，逾時放寬到 20 秒。
   private readonly http = new SourceHttp(LABEL, { minIntervalMs: 500, retries: 2, timeoutMs: 20_000 });
 
@@ -39,7 +39,7 @@ function sanitize(keyword: string): string {
 
 export function buildQuery(keyword: string, searchType: EbookSearchType): string {
   const clean = sanitize(keyword);
-  if (searchType === "all") {
+  if (searchType === "all" || searchType === "fulltext") {
     // 和網站的簡易檢索一樣，用引號包住整個關鍵字。
     return isIsbn(clean) ? `${FIELDS.isbn}:*${clean}*` : `"${clean}"`;
   }
@@ -124,6 +124,9 @@ export class TaiwanEbookSource implements EbookSource {
     };
     if (!sanitize(keyword)) {
       return { ...base, total_results: 0, items: [], message: "請輸入搜尋關鍵字。" };
+    }
+    if (searchType === "fulltext") {
+      return { ...base, total_results: 0, items: [], message: `${this.name}不提供書內全文檢索，請改用 search_type all。` };
     }
 
     const firstPage = Math.floor(offset / PAGE_SIZE) + 1;

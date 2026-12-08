@@ -47,7 +47,7 @@ const SEARCH_FIELDS: Record<Exclude<SearchType, "all">, string> = {
   subject: "subject",
 };
 
-function contentUrl(bibId: string): string {
+export function contentUrl(bibId: string): string {
   const params = new URLSearchParams({ mId: bibId });
   return `${WEB_BASE}/content?${params.toString()}`;
 }
@@ -73,7 +73,8 @@ function mapBook(book: RawSearchBook): BookItem | undefined {
     url: contentUrl(bibId),
     total_copies: countNumber(book.itemCount, 0),
     available_copies: countNumber(book.onshelfItemCount, 0),
-    reservation_count: countNumber(book.reserveAmount, 0),
+    // 搜尋結果的 reserveAmount 是「可預約冊數」，不是預約人數；預約人數由 searchBooks 另外查。
+    reservation_count: 0,
   };
 }
 
@@ -448,6 +449,16 @@ export class Catalog {
       };
     }
 
+    // 搜尋結果沒有預約人數，逐筆從 BOOKLIST 補上。查不到時維持 0。
+    for (const item of items) {
+      try {
+        const list = await this.client.bookList(item.bib_id, item.url);
+        item.reservation_count = countNumber(list.bookList?.resultList?.[0]?.rankAmount, 0);
+      } catch {
+        // 預約人數只是補充資訊，失敗時不影響搜尋結果。
+      }
+    }
+
     return {
       total_results: total,
       items,
@@ -496,7 +507,8 @@ export class Catalog {
       title,
       total_copies: countNumber(summary?.itemAmount, countNumber(bib.queryCount, holdings.length)),
       available_copies: countNumber(summary?.shelfAmount, onShelfCount),
-      reservation_count: countNumber(summary?.reserveAmount, 0),
+      // 館方網頁把 rankAmount 標成「預約人數」；reserveAmount 是可預約冊數。
+      reservation_count: countNumber(summary?.rankAmount, 0),
       holdings: visible,
       ...(omitted > 0 ? { holdings_omitted: omitted } : {}),
       status_counts: overview.status_counts,

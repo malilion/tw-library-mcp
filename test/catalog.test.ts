@@ -242,7 +242,7 @@ describe("catalog results", () => {
         async bookList() {
           return {
             bookList: {
-              resultList: [{ itemAmount: 165, shelfAmount: 8, reserveAmount: 147 }],
+              resultList: [{ itemAmount: 165, shelfAmount: 8, reserveAmount: 31, rankAmount: 147 }],
             },
           };
         },

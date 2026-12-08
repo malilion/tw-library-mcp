@@ -39,13 +39,15 @@ function fakeBackends(): Backends {
       return { bookList: { statusCode: 0, resultList: [{ itemAmount: 2, shelfAmount: 2, reserveAmount: 0 }] } };
     },
   };
+  const unexpected = async (): Promise<never> => {
+    throw new Error("unexpected call");
+  };
   return {
     ntpc: ntpc as unknown as Backends["ntpc"],
-    nlpi: {
-      async graphql() {
-        throw new Error("unexpected nlpi call");
-      },
-    },
+    nlpi: { graphql: unexpected },
+    nlpiEbook: { graphql: unexpected },
+    ebookservice: { json: unexpected },
+    taiwanEbook: { page: unexpected },
     ebooks: new EbookCatalog([
       {
         platform: "taiwanebook",
@@ -117,7 +119,21 @@ describe("HTTP 模式", () => {
     const tools = await client.listTools();
     assert.deepEqual(
       tools.tools.map((tool) => tool.name).sort(),
-      ["check_reading_list", "get_book_holdings", "search_books", "search_ebooks"],
+      [
+        "browse_ebook_categories",
+        "check_reading_list",
+        "get_book_details",
+        "get_book_exhibitions",
+        "get_book_holdings",
+        "get_ebook_details",
+        "get_hot_books",
+        "get_hot_keywords",
+        "get_library_news",
+        "get_new_books",
+        "list_branches",
+        "search_books",
+        "search_ebooks",
+      ],
     );
     const result = await client.callTool({ name: "get_book_holdings", arguments: { bib_id: "7" } });
     const body = JSON.parse((result.content as Array<{ text: string }>)[0].text);
