@@ -11,7 +11,7 @@ import {
   pickPublisher,
   pickYear,
 } from "../src/format.ts";
-import { filterHoldings, mapHolding, sortHoldings } from "../src/catalog.ts";
+import { filterHoldings, mapHolding, sortHoldings, summarizeHoldings } from "../src/catalog.ts";
 
 describe("format", () => {
   it("cleans titles and publishers from the catalog", () => {
@@ -71,7 +71,17 @@ describe("holdings filter", () => {
       call_number: "177.2 4041",
       status: "在架上",
       due_date: null,
+      reservable: false,
     });
+    assert.equal(
+      mapHolding({
+        area_name: "總館",
+        book_status: "借出",
+        borrowduedate: "2026/12/01",
+        allow_reserve: 1,
+      }).reservable,
+      true,
+    );
     assert.equal(holdings[1]?.due_date, "2026-12-20");
     assert.equal(holdings[1]?.status, "已借出");
   });
@@ -85,6 +95,15 @@ describe("holdings filter", () => {
       ["鶯歌分館", "新北市立圖書館總館"],
     );
     assert.equal(sortHoldings([holdings[1], holdings[0]])[0]?.status, "在架上");
+    const summary = summarizeHoldings(holdings);
+    assert.equal(summary.earliest_due_date, "2026-12-20");
+    assert.deepEqual(summary.branch_summary[0], {
+      branch: "鶯歌分館",
+      total: 1,
+      available: 1,
+      earliest_due_date: null,
+    });
+    assert.equal(sortHoldings([holdings[0], holdings[1]], ["總館"])[0]?.branch, "新北市立圖書館總館");
   });
 });
 

@@ -24,6 +24,7 @@ export interface RawSearchBook {
   isbns?: string[];
   itemCount?: number | string;
   onshelfItemCount?: number | string;
+  reserveAmount?: number | string;
 }
 
 export interface RawSearchResponse {
@@ -41,6 +42,7 @@ export interface RawHoldingCopy {
   call_number?: string;
   book_status?: string;
   borrowduedate?: string;
+  allow_reserve?: number | string | boolean;
 }
 
 export interface RawBibliographicResponse {

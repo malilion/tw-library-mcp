@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">新北市立圖書館館藏查詢</title>
+  <defs>
+    <linearGradient id="bg" x1="20" y1="8" x2="108" y2="124" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2A6C86"/>
+      <stop offset="1" stop-color="#14384C"/>
+    </linearGradient>
+    <linearGradient id="page-left" x1="24" y1="36" x2="62" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF9F1"/>
+      <stop offset="1" stop-color="#F4E4CC"/>
+    </linearGradient>
+    <linearGradient id="page-right" x1="64" y1="36" x2="108" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF6EA"/>
+      <stop offset="1" stop-color="#E7D2B0"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <rect x="1.25" y="1.25" width="125.5" height="125.5" rx="26.75" fill="none" stroke="#ffffff" stroke-opacity="0.16"/>
+  <ellipse cx="62" cy="108" rx="34" ry="5" fill="#0C2836" opacity="0.28"/>
+  <path d="M64 34c-14 3-28 8-40 16l-2 44c14 7 28 10 42 10V34z" fill="url(#page-left)"/>
+  <path d="M64 34c14 3 28 8 40 16l2 44c-14 7-28 10-42 10V34z" fill="url(#page-right)"/>
+  <path d="M64 36c-2 16-2 40 0 68" stroke="#C9AE86" stroke-width="3" stroke-linecap="round"/>
+  <path d="M34 58h18M32 67h20M31 76h21" stroke="#D7C09A" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M76 58h16M76 67h14" stroke="#CDB68C" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M78 28h12v30l-6-6-6 6V28z" fill="#F25C2A"/>
+  <circle cx="92" cy="84" r="15" fill="#17465C" stroke="#F2C14E" stroke-width="6"/>
+  <path d="M102.6 94.6 114 106" stroke="#F2C14E" stroke-width="6" stroke-linecap="round"/>
+</svg>

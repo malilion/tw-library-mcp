@@ -6,7 +6,7 @@ export type ErrorCode =
 
 export interface ToolErrorBody {
   error: {
-    code: ErrorCode;
+    code: Exclude<ErrorCode, "NO_RESULTS">;
     message: string;
     url?: string;
   };
