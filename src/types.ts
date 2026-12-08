@@ -107,7 +107,12 @@ export interface BookHoldingsInput {
   holdings_limit?: number;
 }
 
-export type EbookPlatform = "nlpi_ebook" | "ebookservice" | "hyread_ntpc" | "hyread_nlpi";
+export type EbookPlatform =
+  | "nlpi_ebook"
+  | "ebookservice_ntpc"
+  | "ebookservice_oidc"
+  | "hyread_ntpc"
+  | "hyread_nlpi";
 
 export type EbookSearchType = "all" | "title" | "author" | "isbn" | "publisher";
 
