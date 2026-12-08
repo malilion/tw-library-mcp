@@ -223,8 +223,8 @@ npm run build
 
 ### 熱門搜尋詞 `get_hot_keywords`、公告 `get_library_news`、分館 `list_branches`
 
-- `get_hot_keywords`：讀者最常搜尋的詞。`sources` 可選 `ntpc`、`nlpi`（附搜尋次數）、`nlpi_ebook`（沒有次數），不填就全部查。新北市圖只給前 10 名。
-- `get_library_news`：最新公告。新北市圖的公告包括各分館的臨時閉館和施工；國資圖有系統維護和閉館通知；電子書平台多半是活動。`sources` 不填就全部查，`limit` 是每個來源幾則。
+- `get_hot_keywords`：讀者最常搜尋的詞。`sources` 可選 `ntpc`、`nlpi`（附搜尋次數）、`nlpi_ebook`（沒有次數），不填就全部查；`limit` 是每個來源幾個，1–30，預設 10。新北市圖只給前 10 名。
+- `get_library_news`：最新公告。新北市圖的公告包括各分館的臨時閉館和施工；國資圖有系統維護和閉館通知；電子書平台多半是活動。`sources` 不填就全部查，`limit` 是每個來源幾則，1–10，預設 5。
 - `list_branches`：分館名稱和代號，新北市圖另附郵遞區號。名稱標示閉館的館舍會帶 `closed: true`。
 
 兩館的館藏系統都沒有開放時間，問開放時間時請看圖書館官網。
@@ -394,7 +394,10 @@ npm run build
 | `src/sources/ebook.ts` | 同時查多個電子書平台 |
 | `src/sources/*Extras.ts` | 各來源的排行、新書、書展、分類、公告、分館和書目詳情 |
 | `src/discover.ts` | 上面這些功能各自對到哪個來源 |
+| `src/sources/listing.ts` | 清單類結果共用的 HTML 轉文字、截字等工具 |
 | `src/http.ts` | 共用的排隊、快取、逾時與錯誤處理 |
+| `src/format.ts`、`src/errors.ts`、`src/types.ts` | 文字整理、錯誤碼與共用型別 |
+| `test/` | 單元測試（`npm test`） |
 
 `ntpc-library-mcp-prd.md` 是專案剛開始、只做新北市圖時的需求文件，保留作為紀錄。
 
