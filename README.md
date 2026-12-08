@@ -48,6 +48,38 @@ npm run build
 
 `NTPC_PREFERRED_BRANCHES`（新北市圖）和 `NLPI_PREFERRED_BRANCHES`（國資圖）用逗號、頓號或「或」寫你常去的分館。這些分館會排在館藏清單前面，其他分館仍會出現。不需要就拿掉整段 `env`。
 
+## 遠端模式（HTTP）
+
+同一套工具也可以用 HTTP 提供，給手機、claude.ai 網頁版這類沒辦法在本機啟動程式的客戶端。走 MCP 的 Streamable HTTP（無狀態），網址是 `/mcp`。
+
+```bash
+npm run build
+MCP_AUTH_TOKEN=$(openssl rand -hex 32) npm run start:http
+```
+
+| 環境變數 | 說明 |
+| --- | --- |
+| `MCP_AUTH_TOKEN` | 連線密鑰，至少 16 個字元。對外開放時必填；沒設定時只接受本機連線 |
+| `PORT` | 埠號，預設 8787 |
+| `HOST` | 監聽位址。有密鑰時預設 `0.0.0.0`，沒有時預設 `127.0.0.1` |
+| `MCP_RATE_LIMIT_PER_CLIENT` | 每個來源 IP 每分鐘最多幾次工具呼叫，預設 30 |
+| `MCP_RATE_LIMIT_GLOBAL` | 全站每分鐘最多幾次工具呼叫，預設 120 |
+| `MCP_TRUST_PROXY` | 設 `1` 時從 `X-Forwarded-For` 取來源 IP。只在反向代理後面才開 |
+| `NTPC_PREFERRED_BRANCHES`、`NLPI_PREFERRED_BRANCHES` | 網址沒帶分館參數時的預設常用分館 |
+
+客戶端帶密鑰的方式有兩種：`Authorization: Bearer <密鑰>` 標頭，或不能自訂標頭時放在網址 `?key=<密鑰>`。放在網址的密鑰可能出現在代理或客戶端的紀錄裡，能用標頭就用標頭。
+
+每個人的常用分館用網址參數設定，例如：
+
+```
+https://你的主機/mcp?key=<密鑰>&ntpc_branches=板橋,總館&nlpi_branches=黎明
+```
+
+- 所有連線共用同一份館方連線、快取和排隊，人多時館方主機看到的流量不會跟著加倍。
+- 握手和列出工具不算額度，只有工具呼叫會計入限流。超過時回 HTTP 429 和 `Retry-After`。
+- `/healthz` 不需要密鑰，給部署平台做健康檢查。
+- 無狀態模式不提供 GET 串流和 session，GET `/mcp` 會回 405。
+
 ## 怎麼問
 
 用一句話描述你要找的書和條件。例如：
@@ -180,4 +212,6 @@ npm test
 npm run build
 ```
 
-`npm start` 會以 MCP stdio 模式等待客戶端。日常使用請從上面的 MCP 設定啟動。
+`npm start` 會以 MCP stdio 模式等待客戶端。日常使用請從上面的 MCP 設定啟動。`npm run start:http` 啟動遠端模式。
+
+工具定義在 `src/server.ts`；`src/index.ts` 是 stdio 入口，`src/http-server.ts` 是 HTTP 入口。
