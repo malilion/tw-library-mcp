@@ -64,7 +64,8 @@ MCP_AUTH_TOKEN=$(openssl rand -hex 32) npm run start:http
 | `HOST` | 監聽位址。有密鑰時預設 `0.0.0.0`，沒有時預設 `127.0.0.1` |
 | `MCP_RATE_LIMIT_PER_CLIENT` | 每個來源 IP 每分鐘最多幾次工具呼叫，預設 30 |
 | `MCP_RATE_LIMIT_GLOBAL` | 全站每分鐘最多幾次工具呼叫，預設 120 |
-| `MCP_TRUST_PROXY` | 設 `1` 時從 `X-Forwarded-For` 取來源 IP。只在反向代理後面才開 |
+| `MCP_CLIENT_IP_HEADER` | 代理提供的來源 IP 標頭，例如 Fly.io 的 `fly-client-ip`。設定時優先使用 |
+| `MCP_TRUST_PROXY` | 設 `1` 時從 `X-Forwarded-For` 最右邊一段取來源 IP。只在反向代理後面才開 |
 | `NTPC_PREFERRED_BRANCHES`、`NLPI_PREFERRED_BRANCHES` | 網址沒帶分館參數時的預設常用分館 |
 
 客戶端帶密鑰的方式有兩種：`Authorization: Bearer <密鑰>` 標頭，或不能自訂標頭時放在網址 `?key=<密鑰>`。放在網址的密鑰可能出現在代理或客戶端的紀錄裡，能用標頭就用標頭。
@@ -79,6 +80,44 @@ https://你的主機/mcp?key=<密鑰>&ntpc_branches=板橋,總館&nlpi_branches=
 - 握手和列出工具不算額度，只有工具呼叫會計入限流。超過時回 HTTP 429 和 `Retry-After`。
 - `/healthz` 不需要密鑰，給部署平台做健康檢查。
 - 無狀態模式不提供 GET 串流和 session，GET `/mcp` 會回 405。
+
+### 部署到 Fly.io（東京）
+
+專案附有 `Dockerfile` 和 `fly.toml`。先安裝 [flyctl](https://fly.io/docs/flyctl/install/) 並登入：
+
+```bash
+fly auth login
+```
+
+把 `fly.toml` 第一行的 `app` 改成你自己的名稱（在 Fly.io 上要唯一），然後建立 app：
+
+```bash
+fly apps create 你的app名稱
+```
+
+產生連線密鑰並先存到密碼管理器。Fly 的 secrets 設定後就看不到原文：
+
+```bash
+openssl rand -hex 32
+```
+
+```bash
+fly secrets set MCP_AUTH_TOKEN=剛才產生的密鑰
+```
+
+部署。`--ha=false` 只開一台機器，因為限流計數存在記憶體裡，多台會各算各的：
+
+```bash
+fly deploy --ha=false
+```
+
+確認服務正常：
+
+```bash
+curl https://你的app名稱.fly.dev/healthz
+```
+
+連線網址是 `https://你的app名稱.fly.dev/mcp`。`fly.toml` 設定成沒人用時自動停機，有請求時再開機，所以閒置後的第一個請求會慢幾秒。要一直開著，把 `min_machines_running` 改成 `1`。
 
 ## 怎麼問
 
