@@ -16,8 +16,10 @@ export interface HttpOptions {
   globalPerMinute: number;
   /** 每個來源 IP 每分鐘最多幾次工具呼叫。 */
   perClientPerMinute: number;
-  /** 在反向代理後面時，從 X-Forwarded-For 取來源 IP。 */
+  /** 在反向代理後面時，從 X-Forwarded-For 最右邊（代理自己加上的那一段）取來源 IP。 */
   trustProxy: boolean;
+  /** 代理提供的來源 IP 標頭，例如 Fly.io 的 fly-client-ip。設定時優先使用。 */
+  clientIpHeader?: string;
   /** 網址沒帶分館參數時用的預設值。 */
   defaultNtpcBranches: string[];
   defaultNlpiBranches: string[];
@@ -70,12 +72,23 @@ function presentedToken(req: IncomingMessage, url: URL): string | undefined {
   return url.searchParams.get("key") ?? undefined;
 }
 
-function clientAddress(req: IncomingMessage, trustProxy: boolean): string {
-  if (trustProxy) {
-    const forwarded = req.headers["x-forwarded-for"];
-    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
-    if (first) {
-      return first;
+function headerValue(req: IncomingMessage, name: string): string | undefined {
+  const value = req.headers[name.toLowerCase()];
+  return (Array.isArray(value) ? value[value.length - 1] : value)?.trim() || undefined;
+}
+
+export function clientAddress(req: IncomingMessage, options: Pick<HttpOptions, "trustProxy" | "clientIpHeader">): string {
+  if (options.clientIpHeader) {
+    const value = headerValue(req, options.clientIpHeader);
+    if (value) {
+      return value;
+    }
+  }
+  if (options.trustProxy) {
+    // 最左邊可以被客戶端偽造，取最右邊：那是前面這一層代理看到的位址。
+    const last = headerValue(req, "x-forwarded-for")?.split(",").pop()?.trim();
+    if (last) {
+      return last;
     }
   }
   return req.socket.remoteAddress ?? "unknown";
@@ -165,7 +178,7 @@ export function createHttpHandler(options: HttpOptions, backends: Backends = cre
 
     // 只有工具呼叫會打館方主機，握手和列出工具不算額度。
     if (countToolCalls(body) > 0) {
-      const client = clientAddress(req, options.trustProxy);
+      const client = clientAddress(req, options);
       const wait = clientLimiter.take(client) || globalLimiter.take("all");
       if (wait > 0) {
         rpcError(res, 429, `查詢太頻繁，請 ${wait} 秒後再試。`, { "Retry-After": String(wait) });
@@ -222,6 +235,7 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): { options: HttpOptions; 
       globalPerMinute: positiveInt(env.MCP_RATE_LIMIT_GLOBAL, 120),
       perClientPerMinute: positiveInt(env.MCP_RATE_LIMIT_PER_CLIENT, 30),
       trustProxy: env.MCP_TRUST_PROXY === "1" || env.MCP_TRUST_PROXY === "true",
+      clientIpHeader: env.MCP_CLIENT_IP_HEADER?.trim() || undefined,
       defaultNtpcBranches: readPreferredBranches(env.NTPC_PREFERRED_BRANCHES),
       defaultNlpiBranches: readPreferredBranches(env.NLPI_PREFERRED_BRANCHES),
     },

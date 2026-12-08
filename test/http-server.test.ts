@@ -6,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   WindowLimiter,
+  clientAddress,
   countToolCalls,
   createHttpHandler,
   optionsFromEnv,
@@ -150,6 +151,16 @@ describe("HTTP 設定", () => {
     assert.equal(remote.host, "0.0.0.0");
     assert.equal(remote.port, 9000);
     assert.deepEqual(remote.options.defaultNtpcBranches, ["板橋", "總館"]);
+  });
+
+  it("picks the client address safely", () => {
+    const req = {
+      headers: { "x-forwarded-for": "6.6.6.6, 1.2.3.4", "fly-client-ip": "5.5.5.5" },
+      socket: { remoteAddress: "10.0.0.1" },
+    } as never;
+    assert.equal(clientAddress(req, { trustProxy: false }), "10.0.0.1");
+    assert.equal(clientAddress(req, { trustProxy: true }), "1.2.3.4");
+    assert.equal(clientAddress(req, { trustProxy: false, clientIpHeader: "Fly-Client-IP" }), "5.5.5.5");
   });
 
   it("counts only tool calls", () => {
