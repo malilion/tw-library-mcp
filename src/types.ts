@@ -106,3 +106,69 @@ export interface BookHoldingsInput {
   only_available?: boolean;
   holdings_limit?: number;
 }
+
+export type EbookPlatform =
+  | "nlpi_ebook"
+  | "ebookservice_ntpc"
+  | "ebookservice_oidc"
+  | "taiwanebook";
+
+export type EbookSearchType = "all" | "title" | "author" | "isbn" | "publisher";
+
+export type EbookKind = "ebook" | "audiobook" | "magazine";
+
+export interface EbookLicense {
+  /** 授權給哪個圖書館或讀者群。 */
+  library: string;
+  total: number | null;
+  available: number | null;
+}
+
+export interface EbookItem {
+  platform: EbookPlatform;
+  id: string;
+  title: string;
+  author: string;
+  publisher: string;
+  pub_year: string;
+  isbn: string;
+  kind: EbookKind;
+  formats: string[];
+  url: string;
+  /** 全部授權冊數。平台沒給時為 null。 */
+  total_copies: number | null;
+  /** 目前可借冊數。平台沒給時為 null。 */
+  available_copies: number | null;
+  reservation_count: number | null;
+  /** 一般讀者現在能不能直接借。平台沒給時為 null。 */
+  can_borrow_now: boolean | null;
+  licenses?: EbookLicense[];
+}
+
+export interface EbookSourceResult {
+  platform: EbookPlatform;
+  platform_name: string;
+  total_results: number;
+  items: EbookItem[];
+  search_url: string;
+  note?: string;
+  message?: string;
+  error?: {
+    code: "PARSE_ERROR" | "NETWORK_TIMEOUT" | "HTTP_ERROR";
+    message: string;
+    url?: string;
+  };
+}
+
+export interface EbookSearchInput {
+  keyword: string;
+  search_type?: EbookSearchType;
+  limit?: number;
+  offset?: number;
+  only_available?: boolean;
+}
+
+export interface SearchEbooksResult {
+  keyword: string;
+  results: EbookSourceResult[];
+}
