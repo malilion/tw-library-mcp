@@ -15,7 +15,7 @@ export interface EbookSource {
 }
 
 export function normalizeEbookKeyword(keyword: string, searchType: EbookSearchType): string {
-  return normalizeSearchKeyword(keyword, searchType);
+  return normalizeSearchKeyword(keyword, searchType === "fulltext" ? "title" : searchType);
 }
 
 export function isIsbn(keyword: string): boolean {

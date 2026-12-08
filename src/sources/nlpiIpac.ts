@@ -16,10 +16,6 @@ import type {
   BookHoldingsResult,
   BookItem,
   HoldingItem,
-  HotBookItem,
-  HotBookScope,
-  HotBooksInput,
-  HotBooksResult,
   ReadingListInput,
   ReadingListResult,
   SearchBooksInput,
@@ -27,8 +23,8 @@ import type {
   SearchType,
 } from "../types.js";
 
-const ORIGIN = "https://ipac.nlpi.edu.tw";
-const LABEL = "國立公共資訊圖書館館藏查詢";
+export const ORIGIN = "https://ipac.nlpi.edu.tw";
+export const LABEL = "國立公共資訊圖書館館藏查詢";
 const SEARCH_LIMIT_MAX = 100;
 const SEARCH_WINDOW = 40;
 const HOLDINGS_PAGE = 100;
@@ -54,21 +50,7 @@ const HOLDINGS_QUERY = `query getHoldByKeepSite($h: HoldForm){ getHoldByKeepSite
   info { total pageNo totalPage }
   list { values { ref { key value } } } } }`;
 
-const HOT_QUERY = `query hotbooks($f: HotBookForm){ hotbooks(Input:$f){
-  info { total }
-  list { values { ref { key value } } } } }`;
-
-/** 館方 hotbooks 的 hotType：1 含漫畫套書與雜誌，2 一般圖書，3 歷年累計。 */
-const HOT_TYPES: Record<HotBookScope, number> = {
-  all: 1,
-  books: 2,
-  cumulative: 3,
-};
-
-/** 館方熱門排行最多給前 100 名。 */
-const HOT_MAX = 100;
-
-const DETAIL_QUERY = `query bookdetail($id: Int){ getBookDetail(id:$id){
+export const DETAIL_QUERY = `query bookdetail($id: Int){ getBookDetail(id:$id){
   view { list { values { ref { key value } } } } values { key value } } }`;
 
 type KeyValues = Array<{ key?: string | null; value?: string | null }>;
@@ -87,6 +69,7 @@ export interface RawIpacResponse {
       view?: { list?: { values?: Array<{ ref?: KeyValues | null }> | null } | null } | null;
       values?: KeyValues | null;
     } | null;
+    [field: string]: unknown;
   } | null;
   error?: Array<{ message?: string }> | null;
   errors?: Array<{ message?: string }> | null;
@@ -106,7 +89,7 @@ export function toRecord(pairs: KeyValues | null | undefined): Record<string, st
   return record;
 }
 
-function bookUrl(id: string): string {
+export function bookUrl(id: string): string {
   return `${ORIGIN}/bookDetail/${encodeURIComponent(id)}`;
 }
 
@@ -115,11 +98,11 @@ function searchPageUrl(field: string, keyword: string): string {
   return `${ORIGIN}/search?${params.toString()}`;
 }
 
-function text(value: string | undefined): string {
+export function text(value: string | undefined): string {
   return cleanText(decodeEntities(value ?? ""));
 }
 
-function firstIsbn(value: string | undefined): string {
+export function firstIsbn(value: string | undefined): string {
   for (const part of (value ?? "").split(/[;；]/)) {
     const compact = part.replace(/[\s-]/g, "").match(/^(97[89]\d{10}|\d{9}[\dXx])/)?.[1];
     if (compact) {
@@ -188,7 +171,7 @@ function cookieValue(setCookies: string[], name: string): string | undefined {
   return value;
 }
 
-function parseError(pageUrl: string): CatalogError {
+export function parseError(pageUrl: string): CatalogError {
   return new CatalogError(
     "PARSE_ERROR",
     `${LABEL}的回應格式與預期不同，可能是網站改版。請改以瀏覽器開啟查詢頁。`,
@@ -421,63 +404,6 @@ export class NlpiCatalog implements BookCatalog {
 
   checkReadingList(input: ReadingListInput): Promise<ReadingListResult> {
     return checkReadingList(this, this.preferredBranches, input);
-  }
-
-  /** 國資圖的熱門借閱排行。館方沒有說明熱門度怎麼算、統計多久，只能比較同一份排行的先後。 */
-  async getHotBooks(input: HotBooksInput = {}): Promise<HotBooksResult> {
-    const scope = input.scope ?? "books";
-    const limit = input.limit ?? 10;
-    const offset = Math.max(0, input.offset ?? 0);
-    const pageUrl = `${ORIGIN}/`;
-    const base = {
-      library: "nlpi" as const,
-      library_name: "國立公共資訊圖書館",
-      scope,
-      note:
-        scope === "books"
-          ? "國資圖熱門借閱，一般圖書，不含漫畫套書和雜誌。hot_score 是館方系統給的熱門度，館方沒有說明是借閱次數還是自訂分數，也沒有說明統計期間，只適合比較這份排行的先後。"
-          : scope === "all"
-            ? "國資圖熱門借閱，含漫畫套書和雜誌。整套漫畫或整份雜誌只算一筆書目，次數加總，所以常排在前面。hot_score 的算法和統計期間館方沒有說明。"
-            : "國資圖熱門借閱的累計排行，數字遠大於近期排行，看起來是歷年累計。含漫畫套書和雜誌。館方沒有說明算法。",
-    };
-    if (offset >= HOT_MAX) {
-      return { ...base, total: HOT_MAX, items: [], message: `館方只提供前 ${HOT_MAX} 名。` };
-    }
-
-    const rows = Math.min(HOT_MAX, offset + limit);
-    const response = await this.transport.graphql(
-      HOT_QUERY,
-      { f: { pageNo: 1, limit: rows, hotType: HOT_TYPES[scope] } },
-      pageUrl,
-    );
-    const list = response.data?.hotbooks;
-    if (!list) {
-      throw parseError(pageUrl);
-    }
-    const all: HotBookItem[] = [];
-    for (const entry of list.list?.values ?? []) {
-      const record = toRecord(entry.ref);
-      const id = text(record.sid);
-      const title = text(record.title);
-      if (!id || !title) {
-        continue;
-      }
-      all.push({
-        rank: all.length + 1,
-        bib_id: id,
-        title,
-        hot_score: countNumber(record.hotNum, 0),
-        url: bookUrl(id),
-      });
-    }
-    const total = countNumber(list.info?.total ?? undefined, all.length);
-    const items = all.slice(offset, offset + limit);
-    return {
-      ...base,
-      total,
-      items,
-      ...(items.length === 0 ? { message: total === 0 ? "館方目前沒有提供這份排行。" : "沒有更多排行。" } : {}),
-    };
   }
 
   private async fetchHoldings(
