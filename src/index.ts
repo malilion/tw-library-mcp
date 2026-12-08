@@ -46,7 +46,10 @@ const server = new McpServer(
       "branch_filter 和 only_available 只篩 holdings。total_copies、available_copies、reservation_count 仍是整本書的數字。",
       "環境變數 NTPC_PREFERRED_BRANCHES、NLPI_PREFERRED_BRANCHES 只決定兩館館藏的顯示順序，不會改成另一種篩選。",
       "一次查多筆關鍵字用 check_reading_list。它使用和單筆查詢相同的 search_type、branch_filter、only_available。書名、作者、ISBN 都可以，一次最多 10 筆。",
-      "查無資料時清單是空的並附上 message，這表示館方沒有符合的資料。",
+      "查無資料時清單是空的並附上 message，表示館方沒有符合「這個關鍵字」的資料，不代表館內沒有相關的書。",
+      "館方目錄只做關鍵字比對，不懂語意。讀者用描述找書（例如「AI 時代怎麼讓網站被搜尋到」）時，先自己拆成書上可能出現的詞（SEO、搜尋引擎最佳化、生成式 AI）再查，不要整句丟進去。",
+      "查無資料或結果不相關時，依序換方法重試，每次說明換了什麼：1. 縮短關鍵字，只留核心詞，或拿掉書名號、副標題；2. 換近義詞、中英文或簡繁寫法（人工智慧/AI/人工智能、臺灣/台灣）；3. 紙本書改用 search_type \"subject\" 查館方主題詞（例如「搜尋引擎」「網路行銷」），主題詞是館方編好的分類，最接近語意查詢；4. 改用作者或出版者查；5. 換另一館或 search_ebooks。試過兩三組還是沒有，就告訴讀者試過哪些詞。",
+      "結果太多或排前面的書不相關時，改用 search_type \"title\" 或加上更具體的詞縮小範圍，或用 offset 往後看。",
     ].join("\n"),
   },
 );
@@ -63,7 +66,7 @@ server.registerTool(
   {
     title: "搜尋紙本館藏書目",
     description:
-      "用關鍵字搜尋新北市立圖書館（library=ntpc，預設）或國立公共資訊圖書館（library=nlpi）的紙本館藏書目。國資圖的搜尋結果沒有 ISBN，冊數是逐筆查館藏算出來的，所以比較慢。search_type 可指定全欄位、書名、作者、ISBN、出版者或主題。回傳書目編號、書名、作者、出版者、出版年、ISBN、館藏頁網址，以及總冊數、在架冊數和預約人數。和這次查詢欄位完全對上的結果會排前面；只有這種重複書目才依實際冊數排序。offset 可略過前面的結果。查無資料時回傳空陣列與提示，不丟出例外。",
+      "用關鍵字搜尋新北市立圖書館（library=ntpc，預設）或國立公共資訊圖書館（library=nlpi）的紙本館藏書目。國資圖的搜尋結果沒有 ISBN，冊數是逐筆查館藏算出來的，所以比較慢。search_type 可指定全欄位、書名、作者、ISBN、出版者或主題。回傳書目編號、書名、作者、出版者、出版年、ISBN、館藏頁網址，以及總冊數、在架冊數和預約人數。和這次查詢欄位完全對上的結果會排前面；只有這種重複書目才依實際冊數排序。offset 可略過前面的結果。查無資料時回傳空陣列與提示，不丟出例外。館方只做關鍵字比對：查無資料時，改用較短的核心詞、近義詞，或 search_type subject 查主題詞再試。",
     annotations: {
       readOnlyHint: true,
       openWorldHint: true,
@@ -199,7 +202,7 @@ server.registerTool(
   {
     title: "搜尋電子書平台",
     description:
-      "用關鍵字同時搜尋多個公共圖書館電子書平台的公開書目。每個平台各自回傳書目編號、書名、作者、出版者、出版年、ISBN、類型（ebook、audiobook、magazine）、格式、書目頁網址，以及平台有提供時的授權冊數、可借冊數、預約人數和一般讀者現在能不能直接借。platforms 可指定只查哪些平台，不填就全部查。某個平台查無資料時帶 message，連線失敗時帶 error，其他平台照常回傳。只查公開書目，不能登入、借閱或預約。",
+      "用關鍵字同時搜尋多個公共圖書館電子書平台的公開書目。每個平台各自回傳書目編號、書名、作者、出版者、出版年、ISBN、類型（ebook、audiobook、magazine）、格式、書目頁網址，以及平台有提供時的授權冊數、可借冊數、預約人數和一般讀者現在能不能直接借。platforms 可指定只查哪些平台，不填就全部查。某個平台查無資料時帶 message，連線失敗時帶 error，其他平台照常回傳。只查公開書目，不能登入、借閱或預約。各平台只做關鍵字比對：查無資料時，改用較短的核心詞、近義詞或作者名再試。",
     annotations: {
       readOnlyHint: true,
       openWorldHint: true,
