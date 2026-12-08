@@ -4,7 +4,7 @@
 
 # 臺灣公共圖書館館藏查詢（tw-library-mcp）
 
-給 AI 助手用的 MCP server。接上之後，用平常的中文問圖書館的公開目錄就好：有沒有這本書、哪一分館在架上、索書號、最早什麼時候還、已經有多少人預約，以及有沒有電子書可以借。
+給 AI 助手用的 MCP server。接上之後，用平常的中文問圖書館的公開目錄就好：有沒有這本書、哪一分館在架上、索書號、最早什麼時候還、已經有多少人預約、有沒有電子書可以借，以及最近哪些書最多人借。
 
 | 目錄 | 工具 |
 | --- | --- |
@@ -24,7 +24,17 @@
 
 ## 本機使用
 
-需要 Node.js 20 以上。
+需要 Node.js 20 以上。先取得程式碼：
+
+```bash
+git clone https://github.com/malilion/tw-library-mcp.git
+```
+
+```bash
+cd tw-library-mcp
+```
+
+安裝並建置：
 
 ```bash
 npm install
@@ -298,7 +308,7 @@ npm run build
 | `src/index.ts` | stdio 入口 |
 | `src/http-server.ts` | HTTP 入口：密鑰驗證、限流、網址參數 |
 | `src/catalog.ts`、`src/client.ts` | 新北市立圖書館 |
-| `src/sources/nlpiIpac.ts` | 國資圖紙本館藏 |
+| `src/sources/nlpiIpac.ts` | 國資圖紙本館藏與熱門借閱排行 |
 | `src/sources/nlpiEbook.ts` | 國資圖電子書服務平台 |
 | `src/sources/ebookservice.ts` | 台灣雲端書庫 |
 | `src/sources/taiwanEbook.ts` | 臺灣華文電子書庫 |
@@ -306,3 +316,14 @@ npm run build
 | `src/http.ts` | 共用的排隊、快取、逾時與錯誤處理 |
 
 `ntpc-library-mcp-prd.md` 是專案剛開始、只做新北市圖時的需求文件，保留作為紀錄。
+
+館方網站改版時，查詢可能回 `PARSE_ERROR`。遇到這種情況或其他問題，請到 [GitHub Issues](https://github.com/malilion/tw-library-mcp/issues) 回報，附上用的工具、參數和錯誤訊息。
+
+## 版本紀錄
+
+| 版本 | 內容 |
+| --- | --- |
+| 1.3.0 | 新增 `get_hot_books`：國資圖熱門借閱排行 |
+| 1.2.0 | 新增遠端 HTTP 模式、Dockerfile 與 Fly.io 部署設定；專案改名為 `tw-library-mcp` |
+| 1.1.0 | 新增國資圖紙本館藏（`library: "nlpi"`）與 `search_ebooks`（國資圖電子書、台灣雲端書庫、臺灣華文電子書庫）；查無資料時的重試提示 |
+| 1.0.0 | 新北市立圖書館館藏查詢：`search_books`、`get_book_holdings`、`check_reading_list` |
