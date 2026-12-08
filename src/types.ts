@@ -172,3 +172,32 @@ export interface SearchEbooksResult {
   keyword: string;
   results: EbookSourceResult[];
 }
+
+/** books：一般圖書（不含漫畫套書、雜誌）；all：含漫畫套書與雜誌；cumulative：歷年累計。 */
+export type HotBookScope = "books" | "all" | "cumulative";
+
+export interface HotBooksInput {
+  scope?: HotBookScope;
+  limit?: number;
+  offset?: number;
+}
+
+export interface HotBookItem {
+  rank: number;
+  bib_id: string;
+  title: string;
+  /** 館方系統給的熱門度。可能是借閱次數或館方自訂分數，只適合比較同一份排行的先後。 */
+  hot_score: number;
+  url: string;
+}
+
+export interface HotBooksResult {
+  library: "nlpi";
+  library_name: string;
+  scope: HotBookScope;
+  /** 館方這份排行的總筆數，通常是前 100 名。 */
+  total: number;
+  items: HotBookItem[];
+  note: string;
+  message?: string;
+}
