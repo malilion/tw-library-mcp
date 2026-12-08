@@ -9,7 +9,7 @@ import type {
   EbookSearchType,
   EbookSourceResult,
 } from "../types.js";
-import { isIsbn, normalizeEbookKeyword, type EbookSource } from "./ebook.js";
+import { isIsbn, normalizeEbookKeyword, rankByTitle, type EbookSource } from "./ebook.js";
 
 const ORIGIN = "https://ebook.nlpi.edu.tw";
 const LABEL = "國資圖電子書服務平台";
@@ -356,7 +356,15 @@ export class NlpiEbookSource implements EbookSource {
     }
 
     const skip = offset - (firstPage - 1) * PAGE_SIZE;
-    const items = books
+    // 只重排第一頁的 24 筆。重排範圍固定，換 offset 時才不會前後頁重複或漏掉。
+    const ordered =
+      firstPage === 1 && (searchType === "all" || searchType === "title")
+        ? [
+            ...rankByTitle(books.slice(0, PAGE_SIZE), keyword, (book) => cleanTitle(book.title)),
+            ...books.slice(PAGE_SIZE),
+          ]
+        : books;
+    const items = ordered
       .slice(skip, skip + limit)
       .map(mapNlpiBook)
       .filter((item): item is EbookItem => item !== undefined);

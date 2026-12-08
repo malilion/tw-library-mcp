@@ -7,7 +7,7 @@ import type {
   EbookSearchInput,
   EbookSourceResult,
 } from "../types.js";
-import { normalizeEbookKeyword, type EbookSource } from "./ebook.js";
+import { normalizeEbookKeyword, rankByTitle, type EbookSource } from "./ebook.js";
 
 const ORIGIN = "https://www.ebookservice.tw";
 const API_BASE = `${ORIGIN}/api/1.00`;
@@ -175,11 +175,17 @@ export class EbookserviceSource implements EbookSource {
       return { ...base, total_results: 0, items: [], message: `${this.name}查無符合「${keyword}」的電子書。` };
     }
     const hits = response.payload.hits.hit ?? [];
-    const relevant = byTitleMatch(
-      hits.filter((hit) => matchesField(hit, keyword, searchType)),
-      keyword,
-      searchType,
-    );
+    const matched = hits.filter((hit) => matchesField(hit, keyword, searchType));
+    const relevant =
+      searchType === "all" || searchType === "title"
+        ? [
+            // 只重排前 SEARCH_WINDOW 筆。範圍固定，換 offset 時才不會前後頁重複或漏掉。
+            ...rankByTitle(matched.slice(0, SEARCH_WINDOW), keyword, (hit) =>
+              stripHighlights(hit.fields?.title),
+            ),
+            ...matched.slice(SEARCH_WINDOW),
+          ]
+        : matched;
     const items = relevant
       .slice(offset, offset + limit)
       .map((hit) => mapEbookserviceHit(hit, this.site))
@@ -225,26 +231,4 @@ function matchesField(hit: RawEbookserviceHit, keyword: string, searchType: stri
     return (fields.isbn ?? []).some((isbn) => isbn.replace(/[\s-]/g, "").toLocaleLowerCase() === compact);
   }
   return true;
-}
-
-function byTitleMatch(
-  hits: RawEbookserviceHit[],
-  keyword: string,
-  searchType: string,
-): RawEbookserviceHit[] {
-  if (searchType !== "all" && searchType !== "title") {
-    return hits;
-  }
-  const key = keyword.toLocaleLowerCase();
-  const score = (hit: RawEbookserviceHit): number => {
-    const title = stripHighlights(hit.fields?.title).toLocaleLowerCase();
-    if (title.startsWith(key)) {
-      return 2;
-    }
-    return title.includes(key) ? 1 : 0;
-  };
-  return hits
-    .map((hit, index) => ({ hit, index, score: score(hit) }))
-    .sort((left, right) => right.score - left.score || left.index - right.index)
-    .map((entry) => entry.hit);
 }

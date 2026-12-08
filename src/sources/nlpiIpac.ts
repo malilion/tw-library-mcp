@@ -463,10 +463,13 @@ function byTitleMatch(books: BookItem[], keyword: string, searchType: SearchType
     }
     return head.startsWith(key) ? 1 : 0;
   };
-  return books
+  // 只重排前 SEARCH_WINDOW 筆。範圍固定，換 offset 時才不會前後頁重複或漏掉。
+  const ranked = books
+    .slice(0, SEARCH_WINDOW)
     .map((book, index) => ({ book, index, score: score(book) }))
     .sort((left, right) => right.score - left.score || left.index - right.index)
     .map((entry) => entry.book);
+  return [...ranked, ...books.slice(SEARCH_WINDOW)];
 }
 
 /** 每本複本的 readBookNum 是排在這本後面的預約人數。 */
