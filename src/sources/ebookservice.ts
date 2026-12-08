@@ -151,13 +151,16 @@ export class EbookserviceSource implements EbookSource {
     const keyword = normalizeEbookKeyword(input.keyword, searchType);
     const limit = input.limit ?? 5;
     const offset = Math.max(0, input.offset ?? 0);
-    // scope 1 只比對書名；2 比對書名、作者、出版者、ISBN 和簡介。平台沒有單獨的作者或 ISBN 欄位。
-    const scope = searchType === "title" ? 1 : 2;
+    // scope 0 比對書的內文；1 只比對書名；2 比對書名、作者、出版者、ISBN 和簡介。平台沒有單獨的作者或 ISBN 欄位。
+    const scope = searchType === "fulltext" ? 0 : searchType === "title" ? 1 : 2;
     // 平台的相關度會把只在簡介或作者名裡提到關鍵字的書排前面，多取一窗再把書名有關鍵字的排前面。
     const pageSize = Math.min(100, Math.max(SEARCH_WINDOW, offset + limit));
     const query = new URLSearchParams({ q: keyword });
     const url = `${API_BASE}/search/web/${this.site.siteId}/${scope}/${pageSize}/1?${query.toString()}`;
-    const pageQuery = new URLSearchParams({ q: keyword, scope: scope === 1 ? "title" : "metadata" });
+    const pageQuery = new URLSearchParams({
+      q: keyword,
+      scope: scope === 0 ? "fulltext" : scope === 1 ? "title" : "metadata",
+    });
     const pageUrl = `${ORIGIN}/${this.site.domain}/search/?${pageQuery.toString()}`;
     const base = {
       platform: this.platform,
@@ -192,7 +195,8 @@ export class EbookserviceSource implements EbookSource {
       .filter((item): item is EbookItem => item !== undefined);
     return {
       ...base,
-      total_results: searchType === "all" || searchType === "title" ? total : relevant.length,
+      total_results:
+        searchType === "all" || searchType === "title" || searchType === "fulltext" ? total : relevant.length,
       items,
       ...(items.length === 0
         ? { message: `${this.name}沒有${fieldLabel(searchType)}符合「${keyword}」的電子書。` }

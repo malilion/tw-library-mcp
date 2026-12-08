@@ -11,8 +11,8 @@ import type {
 } from "../types.js";
 import { isIsbn, normalizeEbookKeyword, rankByTitle, type EbookSource } from "./ebook.js";
 
-const ORIGIN = "https://ebook.nlpi.edu.tw";
-const LABEL = "國資圖電子書服務平台";
+export const ORIGIN = "https://ebook.nlpi.edu.tw";
+export const LABEL = "國資圖電子書服務平台";
 /** 平台固定每頁 24 筆，pageSize 參數無效。 */
 const PAGE_SIZE = 24;
 const NATIONAL_LIBRARY_CODE = "A09110000E";
@@ -23,10 +23,11 @@ const SEARCH_FIELDS: Record<EbookSearchType, string> = {
   author: "PN",
   isbn: "ISBN",
   publisher: "PU",
+  fulltext: "EbFullText",
 };
 
 const SEARCH_QUERY = `query search($form: SearchForm!) { result: search(form: $form) {
-  data { id title author publisher isbn pubyear doFileTypes
+  data { id title author publisher isbn pubyear doFileTypes ebFullText
     status { canBorrow canReserve }
     authorization { reservations libraryLicenses { libraryCode libraryName formats licensedCopies availableCopies voiceEnabled } } }
   info { total pageNo isNotFound } } }`;
@@ -48,6 +49,8 @@ export interface RawNlpiBook {
   isbn?: string | null;
   pubyear?: string | null;
   doFileTypes?: string | null;
+  /** 書內全文檢索時對上的片段，含 HTML 標記。 */
+  ebFullText?: string | null;
   status?: { canBorrow?: boolean | null; canReserve?: boolean | null } | null;
   authorization?: {
     reservations?: number | null;
@@ -61,6 +64,7 @@ export interface RawNlpiSearchResponse {
       data?: RawNlpiBook[] | null;
       info?: { total?: number | null; pageNo?: number | null; isNotFound?: boolean | null } | null;
     } | null;
+    [field: string]: unknown;
   } | null;
   errors?: Array<{ message?: string }> | null;
 }
@@ -77,15 +81,15 @@ function searchPageUrl(field: string, keyword: string, onlyAvailable: boolean): 
   return `${ORIGIN}/search?${params.toString()}`;
 }
 
-function bookUrl(id: string): string {
+export function bookUrl(id: string): string {
   return `${ORIGIN}/book/${encodeURIComponent(id)}`;
 }
 
-function cleanTitle(value: string | null | undefined): string {
+export function cleanTitle(value: string | null | undefined): string {
   return cleanText(value).replace(/\s+:\s+/g, " : ").replace(/\s{2,}/g, " ");
 }
 
-function firstIsbn(value: string | null | undefined): string {
+export function firstIsbn(value: string | null | undefined): string {
   for (const part of cleanText(value).split(/\s*;\s*/)) {
     const compact = part.replace(/[\s-]/g, "");
     if (/^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(compact)) {
@@ -113,6 +117,12 @@ function sumKnown(values: Array<number | null>): number | null {
 
 function count(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** 全文檢索的片段：拿掉標記，壓成一行，最多 160 字。 */
+function snippet(html: string): string {
+  const text = cleanText(html.replace(/<[^>]+>/g, "").replace(/\s+/g, " "));
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
 export function mapNlpiBook(book: RawNlpiBook): EbookItem | undefined {
@@ -154,6 +164,7 @@ export function mapNlpiBook(book: RawNlpiBook): EbookItem | undefined {
     reservation_count: count(book.authorization?.reservations),
     can_borrow_now: typeof book.status?.canBorrow === "boolean" ? book.status.canBorrow : null,
     licenses,
+    ...(book.ebFullText ? { matched_text: snippet(book.ebFullText) } : {}),
   };
 }
 
@@ -280,7 +291,7 @@ function isSessionError(response: RawNlpiSearchResponse): boolean {
   return (response.errors ?? []).some((error) => /ecid|esid|session/i.test(error.message ?? ""));
 }
 
-function parseError(pageUrl: string): CatalogError {
+export function parseError(pageUrl: string): CatalogError {
   return new CatalogError(
     "PARSE_ERROR",
     `${LABEL}的回應格式與預期不同，可能是網站改版。請改以瀏覽器開啟查詢頁。`,
@@ -328,6 +339,7 @@ export class NlpiEbookSource implements EbookSource {
             searchInput: [keyword],
             pageNo: page,
             ...(onlyAvailable ? { lendableOnly: true } : {}),
+            ...(searchType === "fulltext" ? { isEbFulltext: true } : {}),
           },
         },
         pageUrl,

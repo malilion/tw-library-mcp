@@ -3,14 +3,17 @@ import { z } from "zod";
 import { Catalog, type BookCatalog } from "./catalog.js";
 import { MiracleClient } from "./client.js";
 import { toErrorBody } from "./errors.js";
+import { Discovery, type DiscoveryBackends } from "./discover.js";
+import { SourceHttp } from "./http.js";
 import { EbookCatalog } from "./sources/ebook.js";
 import { EBOOKSERVICE_SITES, EbookserviceSource } from "./sources/ebookservice.js";
-import { NlpiEbookSource } from "./sources/nlpiEbook.js";
+import type { JsonTransport } from "./sources/ebookserviceExtras.js";
+import { NlpiEbookHttp, NlpiEbookSource, type NlpiEbookTransport } from "./sources/nlpiEbook.js";
 import { IpacHttp, NlpiCatalog, type IpacTransport } from "./sources/nlpiIpac.js";
-import { TaiwanEbookSource } from "./sources/taiwanEbook.js";
+import { TaiwanEbookHttp, TaiwanEbookSource, type TaiwanEbookTransport } from "./sources/taiwanEbook.js";
 import type { ReadingListInput, ReadingListResult } from "./types.js";
 
-export const SERVER_VERSION = "1.3.0";
+export const SERVER_VERSION = "1.4.0";
 
 const textArgument = z.union([z.string(), z.number()]).transform((value) => String(value));
 
@@ -23,20 +26,35 @@ const libraryArgument = z
  * 對館方主機的連線。快取、排隊和登入用的 session 都在這裡，
  * HTTP 模式下所有連線共用同一份，才不會因為人多就加倍打館方主機。
  */
-export interface Backends {
+export interface Backends extends DiscoveryBackends {
   ntpc: MiracleClient;
   nlpi: IpacTransport;
+  nlpiEbook: NlpiEbookTransport;
+  ebookservice: JsonTransport;
+  taiwanEbook: TaiwanEbookTransport;
   ebooks: EbookCatalog;
 }
 
 export function createBackends(): Backends {
+  const nlpiEbook = new NlpiEbookHttp();
+  // 台灣雲端書庫偶爾回 503「系統更新中」，重試一次。
+  const ebookserviceHttp = new SourceHttp("台灣雲端書庫", { minIntervalMs: 400, retries: 1 });
+  const ebookservice: JsonTransport = {
+    json: <T>(url: string, pageUrl: string) => ebookserviceHttp.json<T>({ url, pageUrl }),
+  };
+  const taiwanEbook = new TaiwanEbookHttp();
   return {
     ntpc: new MiracleClient(),
     nlpi: new IpacHttp(),
+    nlpiEbook,
+    ebookservice,
+    taiwanEbook,
     ebooks: new EbookCatalog([
-      new NlpiEbookSource(),
-      ...EBOOKSERVICE_SITES.map((site) => new EbookserviceSource(site)),
-      new TaiwanEbookSource(),
+      new NlpiEbookSource(nlpiEbook),
+      ...EBOOKSERVICE_SITES.map(
+        (site) => new EbookserviceSource(site, { search: (url, pageUrl) => ebookservice.json(url, pageUrl) }),
+      ),
+      new TaiwanEbookSource(taiwanEbook),
     ]),
   };
 }
@@ -64,7 +82,7 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
     ntpc: new Catalog(backends.ntpc, preferences.ntpcBranches ?? []),
     nlpi: new NlpiCatalog(backends.nlpi, preferences.nlpiBranches ?? []),
   };
-  const nlpiCatalog = catalogs.nlpi as NlpiCatalog;
+  const discovery = new Discovery(backends);
   const ebooks = backends.ebooks;
   const ebookPlatforms = ebooks.platforms as [string, ...string[]];
   const server = new McpServer(
@@ -76,8 +94,11 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
       instructions: [
         "這是新北市立圖書館、國立公共資訊圖書館的紙本館藏，以及公共圖書館電子書平台的公開書目查詢。不能登入、借閱、預約、續借，也不能查個人借閱。",
         "紙本書用 search_books、get_book_holdings、check_reading_list。library 預設 ntpc（新北市立圖書館）；問國資圖、國立公共資訊圖書館或台中黎明、南投中興分館時用 nlpi。bib_id 只在同一館內有效，查分館時要帶同一個 library。",
-        "問熱門書、最多人借的書時用 get_hot_books。目前只有國資圖提供公開排行，新北市立圖書館沒有；熱門度的算法和統計期間館方沒有說明，回答時不要說成確定的借閱次數。",
-      "電子書用 search_ebooks，一次查國資圖電子書服務平台、台灣雲端書庫（新北市、教育雲）和國家圖書館的臺灣華文電子書庫。臺灣華文電子書庫是免費線上閱讀，不用借。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
+        "問熱門書、最多人借或最多人排隊的書時用 get_hot_books：國資圖紙本有借閱、預約、點閱、評論四種排行，國資圖電子書和台灣雲端書庫也有借閱排行；新北市立圖書館沒有公開排行。score 的意思看各來源的 note，不要說成確定的借閱次數。",
+        "問新書、最近進了什麼書時用 get_new_books；問某本書在講什麼、作者是誰、有多少人在排隊時，紙本用 get_book_details，電子書用 get_ebook_details。",
+        "讀者沒有明確書名、想找推薦或逛逛時，可以用 get_book_exhibitions（主題書展、好書書單）、browse_ebook_categories（電子書分類，也能看雜誌最新幾期）和 get_hot_keywords（大家最近在搜尋什麼）。",
+        "問分館有沒有開、最近的活動或規則異動時用 get_library_news；分館名稱用 list_branches。館方系統沒有開放時間，問開放時間時請讀者看圖書館官網。",
+        "電子書用 search_ebooks，一次查國資圖電子書服務平台、台灣雲端書庫（新北市、教育雲）和國家圖書館的臺灣華文電子書庫。search_type fulltext 會比對電子書的內文，適合找書裡提到某個概念的書。臺灣華文電子書庫是免費線上閱讀，不用借。各平台的冊數規則不同：國資圖有授權冊數和預約人數，縣市授權只給該縣市讀者；台灣雲端書庫是計次借閱，不用排隊，所以沒有冊數。",
         "紙本書先用 search_books。書名、作者、ISBN 或出版者完全對上的書目會排前面；同一筆完全對上的重複書目，才依實際冊數排序。其餘結果維持館方順序。每筆書目已附總冊數、在架冊數和預約人數。要看後面的結果就用 offset。",
         "再用 get_book_holdings 看各分館。先看 status_counts、branch_summary 和 earliest_due_date；不需要每一筆複本時加上 holdings_limit。",
         "問特定分館時使用 branch_filter。多個名稱用「或」、頓號或逗號分隔。",
@@ -231,37 +252,31 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
   server.registerTool(
     "get_hot_books",
     {
-      title: "熱門借閱排行",
+      title: "熱門排行",
       description:
-        "列出國立公共資訊圖書館的熱門借閱排行（館方最多提供前 100 名）。scope 預設 books：一般圖書，不含漫畫套書和雜誌；all：含漫畫套書和雜誌，整套或整份只算一筆，所以常排前面；cumulative：歷年累計。每筆有名次、書目編號、書名、熱門度和館藏頁網址；要看在架狀況，用 bib_id 和 library=nlpi 呼叫 get_book_holdings。熱門度是館方系統給的數字，館方沒有說明是借閱次數還是自訂分數，也沒有說明統計期間，回答時要照實說。新北市立圖書館沒有公開的排行資料，問新北市圖的熱門書時要說明查不到，可以改提供國資圖的排行。",
-      annotations: {
-        readOnlyHint: true,
-        openWorldHint: true,
-      },
+        "列出熱門書排行。source 預設 nlpi（國資圖紙本），ranking 可選 borrowed 熱門借閱（預設）、reserved 熱門預約（大家正在排隊的書）、viewed 熱門點閱（書目頁瀏覽次數）、reviewed 熱門評論，館方最多給前 100 名。source=nlpi_ebook 是國資圖電子書的熱門借閱（前 48 名）；ebookservice_ntpc、ebookservice_oidc 是台灣雲端書庫的借閱排行，可選 period（daily、weekly、monthly，預設 monthly）和 kind（book 電子書、magazine 雜誌）。source=ntpc 會回覆新北市立圖書館沒有公開排行。每筆有名次、書目編號、書名、score 和網址；score 的意思看各來源的 note，回答時照 note 說明，不要說成確定的借閱次數。紙本要看在架狀況，用 id 當 bib_id 呼叫 get_book_holdings。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
       inputSchema: {
-        scope: z
-          .enum(["books", "all", "cumulative"])
+        source: z
+          .enum(["nlpi", "nlpi_ebook", "ebookservice_ntpc", "ebookservice_oidc", "ntpc"])
           .optional()
-          .describe("books 一般圖書（預設）、all 含漫畫套書和雜誌、cumulative 歷年累計"),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(50)
+          .describe("nlpi 國資圖紙本（預設）、nlpi_ebook 國資圖電子書、ebookservice_ntpc 台灣雲端書庫@新北市、ebookservice_oidc 台灣雲端書庫@教育雲、ntpc 新北市立圖書館（沒有排行）"),
+        ranking: z
+          .enum(["borrowed", "reserved", "viewed", "reviewed"])
           .optional()
-          .describe("回傳幾筆，1 到 50，預設 10"),
-        offset: z
-          .number()
-          .int()
-          .min(0)
-          .max(99)
+          .describe("只用於 source=nlpi：borrowed 熱門借閱（預設）、reserved 熱門預約、viewed 熱門點閱、reviewed 熱門評論"),
+        period: z
+          .enum(["daily", "weekly", "monthly"])
           .optional()
-          .describe("略過前面幾名。預設 0"),
+          .describe("只用於台灣雲端書庫：daily、weekly、monthly（預設）"),
+        kind: z.enum(["book", "magazine"]).optional().describe("只用於台灣雲端書庫：book 電子書（預設）、magazine 雜誌"),
+        limit: z.number().int().min(1).max(50).optional().describe("回傳幾筆，1 到 50，預設 10"),
+        offset: z.number().int().min(0).max(99).optional().describe("略過前面幾名。預設 0"),
       },
     },
-    async ({ scope, limit, offset }) => {
+    async (input) => {
       try {
-        return jsonResult(await nlpiCatalog.getHotBooks({ scope, limit, offset }));
+        return jsonResult(await discovery.hotBooks(input));
       } catch (error) {
         return jsonResult(toErrorBody(error), true);
       }
@@ -283,9 +298,11 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
           .pipe(z.string().trim().min(1))
           .describe("搜尋關鍵字，可以是書名、作者、ISBN 或出版者"),
         search_type: z
-          .enum(["all", "title", "author", "isbn", "publisher"])
+          .enum(["all", "title", "author", "isbn", "publisher", "fulltext"])
           .optional()
-          .describe("檢索類型：all 全欄位、title 書名、author 作者、isbn、publisher 出版者。預設 all"),
+          .describe(
+            "檢索類型：all 全欄位、title 書名、author 作者、isbn、publisher 出版者、fulltext 書內全文（比對電子書內文，國資圖電子書會附上對上的段落；臺灣華文電子書庫不支援）。預設 all",
+          ),
         platforms: z
           .array(z.enum(ebookPlatforms))
           .optional()
@@ -321,6 +338,195 @@ export function createServer(backends: Backends, preferences: ServerPreferences 
           only_available,
         });
         return jsonResult(result);
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  const listLimit = z.number().int().min(1).max(50).optional().describe("回傳幾筆，1 到 50，預設 10");
+  const listOffset = z.number().int().min(0).max(150).optional().describe("略過前面幾筆。預設 0");
+
+  server.registerTool(
+    "get_new_books",
+    {
+      title: "新書清單",
+      description:
+        "列出新到館的書。source 預設 ntpc（新北市立圖書館新書通報），可用 month（YYYY-MM）指定月份、branch 指定分館；nlpi 是國資圖紙本新書，也可指定 month。兩館沒給 month 時查本月，本月還沒有資料就改查上個月。nlpi_ebook 是國資圖電子書新書；ebookservice_ntpc、ebookservice_oidc 是台灣雲端書庫新書，kind=magazine 會列出各雜誌最新一期。每筆有書目編號、書名和網址；紙本另有作者、出版者、出版年和 ISBN。紙本要看在架狀況用 get_book_holdings；電子書要看簡介或可借冊數用 get_ebook_details。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        source: z
+          .enum(["ntpc", "nlpi", "nlpi_ebook", "ebookservice_ntpc", "ebookservice_oidc"])
+          .optional()
+          .describe("ntpc 新北市立圖書館（預設）、nlpi 國資圖紙本、nlpi_ebook 國資圖電子書、ebookservice_ntpc、ebookservice_oidc 台灣雲端書庫"),
+        month: z
+          .string()
+          .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+          .optional()
+          .describe("只用於 ntpc、nlpi：YYYY-MM，例如 2026-12。不填就查本月"),
+        branch: z.string().trim().min(1).optional().describe("只用於 ntpc：分館名稱關鍵字，例如「總館」「三重」"),
+        kind: z.enum(["book", "magazine"]).optional().describe("只用於台灣雲端書庫：book 電子書（預設）、magazine 雜誌"),
+        limit: listLimit,
+        offset: listOffset,
+      },
+    },
+    async (input) => {
+      try {
+        return jsonResult(await discovery.newBooks(input));
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_book_details",
+    {
+      title: "紙本書目詳情",
+      description:
+        "用 bib_id 查一本紙本書的詳細書目：作者、版本、出版者、出版年、頁數、叢書、ISBN、主題詞、附註，以及館方有提供時的內容簡介、作者介紹和目次。另附總冊數、在架冊數和預約人數（新北市圖另有借出中的冊數）。國資圖另附書架上相鄰的書（related_books）。library 要和 search_books 時相同。讀者問「這本書在講什麼」「值不值得借」「有多少人在排」時用。各分館的複本明細請用 get_book_holdings。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        bib_id: textArgument.pipe(z.string().trim().regex(/^\d+$/)).describe("search_books、get_new_books 或 get_hot_books 回傳的書目編號"),
+        library: libraryArgument,
+      },
+    },
+    async ({ bib_id, library }) => {
+      try {
+        return jsonResult(await discovery.bookDetails(library ?? "ntpc", bib_id));
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_ebook_details",
+    {
+      title: "電子書詳情",
+      description:
+        "用平台代號和書目編號查一本電子書的詳細資料：作者、譯者、出版者、ISBN、主題、格式，以及平台有提供時的內容簡介、作者介紹和目次。國資圖電子書另附各館授權冊數、可借冊數、預約人數、累計借閱次數和相關推薦；台灣雲端書庫會說明這個館有沒有這本書；臺灣華文電子書庫另附頁數、典藏機構和推薦書。id 用 search_ebooks、get_new_books、get_hot_books 或 browse_ebook_categories 回傳的值，platform 要對上。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        platform: z.enum(ebookPlatforms).describe("平台代號：nlpi_ebook、ebookservice_ntpc、ebookservice_oidc、taiwanebook"),
+        id: textArgument.pipe(z.string().trim().min(1).max(80)).describe("平台的書目編號"),
+      },
+    },
+    async ({ platform, id }) => {
+      try {
+        return jsonResult(await discovery.ebookDetails(platform as never, id));
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_hot_keywords",
+    {
+      title: "熱門搜尋詞",
+      description:
+        "列出讀者最常搜尋的關鍵字。sources 可選 ntpc（新北市立圖書館，附搜尋次數，最多 10 個）、nlpi（國資圖，附搜尋次數）、nlpi_ebook（國資圖電子書，沒有次數），不填就三個都查。讀者想找書但沒有方向、或問大家最近在找什麼時用。某個來源出錯時只帶 error，其他照常回傳。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        sources: z.array(z.enum(["ntpc", "nlpi", "nlpi_ebook"])).optional().describe("要查的來源。不填就全部查"),
+        limit: z.number().int().min(1).max(30).optional().describe("每個來源回傳幾個，預設 10"),
+      },
+    },
+    async ({ sources, limit }) => {
+      const chosen = sources && sources.length > 0 ? [...new Set(sources)] : (["ntpc", "nlpi", "nlpi_ebook"] as const);
+      return jsonResult({ results: await discovery.hotKeywords([...chosen], limit ?? 10) });
+    },
+  );
+
+  server.registerTool(
+    "get_library_news",
+    {
+      title: "圖書館公告",
+      description:
+        "列出圖書館和電子書平台的最新公告，包括分館臨時閉館、施工、系統維護、活動和規則異動。sources 可選 ntpc（新北市立圖書館，分館閉館和施工公告都在這裡）、nlpi（國資圖）、nlpi_ebook、ebookservice_ntpc、ebookservice_oidc，不填就全部查。每則有標題、日期、摘要和網址。讀者問某分館有沒有開、最近有什麼活動時用；館方系統沒有提供開放時間。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        sources: z
+          .array(z.enum(["ntpc", "nlpi", "nlpi_ebook", "ebookservice_ntpc", "ebookservice_oidc"]))
+          .optional()
+          .describe("要查的來源。不填就全部查"),
+        limit: z.number().int().min(1).max(10).optional().describe("每個來源回傳幾則，預設 5"),
+      },
+    },
+    async ({ sources, limit }) => {
+      const chosen =
+        sources && sources.length > 0
+          ? [...new Set(sources)]
+          : (["ntpc", "nlpi", "nlpi_ebook", "ebookservice_ntpc", "ebookservice_oidc"] as const);
+      return jsonResult({ results: await discovery.news([...chosen], limit ?? 5) });
+    },
+  );
+
+  server.registerTool(
+    "get_book_exhibitions",
+    {
+      title: "主題書展",
+      description:
+        "列出主題書展，或查某個書展裡的書。source：nlpi 國資圖館內的實體書展、nlpi_ebook 國資圖電子書書展、ebookservice_ntpc 台灣雲端書庫的主題書單（好書獎、閱讀節等，各館共用）。不帶 exhibition_id 時列出書展（名稱、期間、書的數量、簡介）；帶 exhibition_id 時列出書展裡的書。國資圖電子書有些書展底下還有子書展，這種要改用子書展的 id，回傳的 message 會列出來。讀者想找主題書單、推薦書或不知道看什麼時用。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        source: z.enum(["nlpi", "nlpi_ebook", "ebookservice_ntpc"]).describe("nlpi 國資圖實體書展、nlpi_ebook 國資圖電子書書展、ebookservice_ntpc 台灣雲端書庫主題書單"),
+        exhibition_id: textArgument.pipe(z.string().trim().min(1).max(20)).optional().describe("書展編號。不填就列出書展"),
+        limit: listLimit,
+        offset: listOffset,
+      },
+    },
+    async ({ source, exhibition_id, limit, offset }) => {
+      try {
+        if (exhibition_id) {
+          return jsonResult(await discovery.exhibitionBooks(source, exhibition_id, limit ?? 10, offset ?? 0));
+        }
+        return jsonResult(await discovery.exhibitions(source));
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "browse_ebook_categories",
+    {
+      title: "電子書分類瀏覽",
+      description:
+        "照分類瀏覽電子書。platform：nlpi_ebook（國資圖電子書主題分類）、ebookservice_ntpc、ebookservice_oidc（台灣雲端書庫，雜誌的小類就是單一雜誌，查它會列出各期，最新的在前）、taiwanebook（臺灣華文電子書庫的分類、專集和出版年代）。不帶 category_id 時回傳分類樹；帶 category_id 時列出這個分類的書。讀者想逛某一類書，或想看某本雜誌最新幾期時用。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: {
+        platform: z.enum(["nlpi_ebook", "ebookservice_ntpc", "ebookservice_oidc", "taiwanebook"]).describe("平台代號"),
+        category_id: textArgument.pipe(z.string().trim().min(1).max(60)).optional().describe("分類代號，從分類樹取得。不填就回傳分類樹"),
+        limit: listLimit,
+        offset: listOffset,
+      },
+    },
+    async ({ platform, category_id, limit, offset }) => {
+      try {
+        if (category_id) {
+          return jsonResult(await discovery.categoryBooks(platform, category_id, limit ?? 10, offset ?? 0));
+        }
+        return jsonResult(await discovery.categories(platform));
+      } catch (error) {
+        return jsonResult(toErrorBody(error), true);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_branches",
+    {
+      title: "分館清單",
+      description:
+        "列出新北市立圖書館（library=ntpc，預設）或國資圖（library=nlpi）的分館名稱、代號，新北市圖另附郵遞區號。名稱標示閉館的館舍暫停服務（closed=true）。查 get_book_holdings 的 branch_filter、get_new_books 的 branch，或讀者問附近有哪些分館時用。館方系統沒有開放時間；臨時閉館請看 get_library_news。",
+      annotations: { readOnlyHint: true, openWorldHint: true },
+      inputSchema: { library: libraryArgument },
+    },
+    async ({ library }) => {
+      try {
+        return jsonResult(await discovery.branches(library ?? "ntpc"));
       } catch (error) {
         return jsonResult(toErrorBody(error), true);
       }
