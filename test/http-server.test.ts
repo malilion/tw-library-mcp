@@ -135,6 +135,14 @@ describe("HTTP 模式", () => {
         "search_ebooks",
       ],
     );
+    // 工具目錄要求四個提示都要明確標成布林值。
+    for (const { name, annotations } of tools.tools) {
+      assert.deepEqual(
+        annotations,
+        { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+        name,
+      );
+    }
     const result = await client.callTool({ name: "get_book_holdings", arguments: { bib_id: "7" } });
     const body = JSON.parse((result.content as Array<{ text: string }>)[0].text);
     assert.deepEqual(body.preferred_branches, ["板橋"]);
