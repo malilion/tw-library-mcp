@@ -13,7 +13,7 @@ import { IpacHttp, NlpiCatalog, type IpacTransport } from "./sources/nlpiIpac.js
 import { TaiwanEbookHttp, TaiwanEbookSource, type TaiwanEbookTransport } from "./sources/taiwanEbook.js";
 import type { ReadingListInput, ReadingListResult } from "./types.js";
 
-export const SERVER_VERSION = "1.4.0";
+export const SERVER_VERSION = "1.4.1";
 
 /** 每個工具都只查館方的公開資料：不改任何東西，重複呼叫沒有額外影響，會連到外部網站。 */
 const QUERY_ANNOTATIONS = {
