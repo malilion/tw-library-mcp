@@ -1,5 +1,10 @@
 # 版本紀錄
 
+## 未發布
+
+- 13 個工具都明確標上四個提示：`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`。
+- zod 升級到 4.6.7（GHSA-mrhx-c7xc-m3w5），hono 升級到 4.13.28（GHSA-fchq-xxfc-3c5m）。
+
 ## 1.4.0
 
 - 新增 `get_book_details`、`get_ebook_details`、`get_new_books`、`get_book_exhibitions`、`browse_ebook_categories`、`get_hot_keywords`、`get_library_news`、`list_branches`。

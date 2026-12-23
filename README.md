@@ -4,6 +4,8 @@
 
 # 臺灣公共圖書館館藏查詢（tw-library-mcp）
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/malilion-tw-library-mcp-7769eq?v=ae31b80ab76820660db016201c3ef7f9)](https://m8ven.ai/mcp/malilion-tw-library-mcp-7769eq?s=readme)
+
 給 AI 助手用的 MCP server。接上之後用中文直接問：有沒有這本書、哪一館在架上、什麼時候還、多少人在排隊、有沒有電子書、最近有什麼新書和熱門書。
 
 只查公開目錄，不處理登入、借閱、預約、續借和個人紀錄。
